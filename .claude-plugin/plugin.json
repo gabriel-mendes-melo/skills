@@ -1,0 +1,16 @@
+{
+  "name": "gabriel-mendes-skills",
+  "version": "1.0.0",
+  "description": "Skills de Gabriel Mendes, como a revisão de branches de projetos Godot.",
+  "author": {
+    "name": "gabriel-mendes-melo",
+    "url": "https://github.com/gabriel-mendes-melo"
+  },
+  "repository": "https://github.com/gabriel-mendes-melo/skills",
+  "license": "CC0-1.0",
+  "keywords": [
+    "godot",
+    "gdscript",
+    "code-review"
+  ]
+}

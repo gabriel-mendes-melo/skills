@@ -1,0 +1,21 @@
+{
+  "name": "gabriel-mendes",
+  "owner": {
+    "name": "gabriel-mendes-melo",
+    "url": "https://github.com/gabriel-mendes-melo"
+  },
+  "description": "Skills de Gabriel Mendes como plugin instalável do Claude Code.",
+  "plugins": [
+    {
+      "name": "gabriel-mendes-skills",
+      "source": "./",
+      "description": "Skills de Gabriel Mendes, como a revisão de branches de projetos Godot.",
+      "category": "development",
+      "keywords": [
+        "godot",
+        "gdscript",
+        "code-review"
+      ]
+    }
+  ]
+}
