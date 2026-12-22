@@ -10,18 +10,19 @@ Revise as linhas que a branch adiciona ou muda em relação à branch padrão, i
 
 ## Fontes
 1. As instruções do projeto para agentes (`AGENTS.md`, `CLAUDE.md` etc.) e os documentos que elas indicam.
-2. As regras gerais desta skill.
-3. As instruções globais do usuário.
-4. As skills passadas em `--code-review-skills`. Rode-as primeiro, em modo só de relato, sobre as mesmas mudanças. Se uma não permitir isso, não a rode e avise no Veredito.
+2. O style guide do Godot: o arquivo `styleguide/4.8.rst` inteiro.
+3. As regras gerais desta skill.
+4. As instruções globais do usuário.
+5. As skills passadas em `--code-review-skills`. Rode-as primeiro, em modo só de relato, sobre as mesmas mudanças. Se uma não permitir isso, não a rode e avise no Veredito.
 
 ## Achados
 Um achado é só:
-- uma regra das fontes 1 a 3 que a mudança quebra;
+- uma regra das fontes 1 a 4 que a mudança quebra;
 - um requisito do que o usuário indicou que a mudança deve implementar e que o código não cumpre;
-- um bug encontrado por uma skill da fonte 4 e confirmado no código.
+- um bug encontrado por uma skill da fonte 5 e confirmado no código.
 
 ## Arbitragem
-- Entre as fontes 1 a 3, vence a de número menor.
+- Entre as fontes 1 a 4, vence a de número menor.
 - Se uma skill de revisão sugerir algo que contraria uma regra, descarte a sugestão. Se ela for melhor que a regra, proponha mudar a regra.
 - Entre regras do mesmo nível, decida nesta ordem:
   1. **Idioma do Godot:** as soluções nativas, a documentação oficial e o style guide.
@@ -30,9 +31,6 @@ Um achado é só:
 - Um conflito existe só quando duas fontes levam a correções diferentes para o mesmo código.
 
 ## Regras gerais
-
-### Style guide
-- Siga o style guide do Godot da versão do projeto (`config/features` no `project.godot`). Leia a cópia inteira `styleguide/<versão>.rst` desta pasta. Se ela não existir, use a maior versão desta pasta que não passa da do projeto, ou a menor delas se o projeto for mais antigo que todas, e avise no Veredito qual versão usou.
 
 ### Estrutura de cena
 - Um script conhece só os nós da própria cena. De uma cena instanciada nela, conhece só a raiz, não os filhos dela.
