@@ -50,7 +50,7 @@ Um achado é só:
 - O que não precisa da árvore de cenas não é nó. Dados configurados no editor ficam num `Resource`, e a lógica e o estado de execução, num `RefCounted`. Os dois levam `class_name`.
 
 ### Nomenclatura
-- Todo nome diz o que contém ou o que faz.
+- Todo nome diz o que contém ou o que faz, inclusive o de arquivos. Vale também para o nome que a mudança não altera, mas passa a usar com outro sentido.
 - Nos callbacks de sinal, siga o padrão do editor: `_on_<nó>_<sinal>`, ou `_on_<sinal>` quando o emissor é o próprio nó.
 - Um callback ligado a vários emissores usa o nome comum a eles: o sinal `qux` dos nós `FooBar` e `FooBaz` cai em `_on_foo_qux`.
 
