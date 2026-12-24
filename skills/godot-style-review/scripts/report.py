@@ -7,7 +7,7 @@ from dataclasses import replace
 from pathlib import Path
 from urllib.parse import quote
 
-from findings import RECOMMENDED, REQUIRED, REVIEW, CheckError, Finding, Result
+from findings import RECOMMENDED, REQUIRED, REVIEW, CheckError, Finding, Result, RuleList
 from project import godot_version
 from rule_index import CUSTOM_RULES, OFFICIAL_STYLE_GUIDE
 
@@ -20,6 +20,11 @@ MAX_PROBLEMS = 100
 ANSWERS = ("sim", "não", "dúvida")
 LEVELS = (REQUIRED, RECOMMENDED, REVIEW)
 
+TITLES = {
+    OFFICIAL_STYLE_GUIDE: "Style guide oficial do Godot",
+    CUSTOM_RULES: "Regras personalizadas",
+}
+
 
 class Report:
     """Os resultados sem repetição, prontos para virar markdown."""
@@ -30,12 +35,10 @@ class Report:
         results: list[Result],
         max_problems: int,
         max_questions: int,
-        has_both: bool,  # o guia oficial e as regras personalizadas, cada um com a sua lista
-        disabled_rules: list[str],  # os nomes das regras desligadas nas listas conferidas
+        rule_lists: list[RuleList],  # as listas de regras conferidas
     ):
         self.root = root
-        self.has_both = has_both
-        self.disabled_rules = disabled_rules
+        self.rule_lists = rule_lists
         self.max_problems = max_problems
         self.max_questions = max_questions
         self.links = guide_links()
@@ -72,18 +75,15 @@ class Report:
         self.results = _by_level(answered)
 
     def _lists(self) -> str:
-        """Uma lista só ou, com as duas pastas ligadas, uma para cada. A numeração é contínua."""
-        if not self.has_both:
-            return self._listing(self.results)
-        custom = [x for x in self.results if x[1].rule in CUSTOM_RULES.rules]
-        guide = [x for x in self.results if x[1].rule not in CUSTOM_RULES.rules]
-        empty = "Nenhum resultado.\n\n"
-        return (
-            f"## Style guide oficial do Godot\n\n{self._listing(guide) or empty}"
-            "## Regras personalizadas\n\n"
-            f"{self._listing(custom, len(guide) + 1) or empty}"
-            "## Total\n\n"
-        )
+        """Os resultados de cada lista de regras, com um título. A numeração é contínua."""
+        text = ""
+        start = 1
+        for rule_list in self.rule_lists:
+            results = [x for x in self.results if x[1].rule in rule_list.rules]
+            listing = self._listing(results, start) or "Nenhum resultado.\n\n"
+            text += f"## {TITLES[rule_list]}\n\n{listing}"
+            start += len(results)
+        return f"{text}## Total\n\n"
 
     def _listing(self, results: list[Result], start: int = 1) -> str:
         header = ""
@@ -119,9 +119,8 @@ class Report:
         return ", ".join(f"{levels.count(level)} {level}" for level in LEVELS)
 
     def _disabled(self) -> str:
-        if not self.disabled_rules:
-            return ""
-        return f"\nregras desligadas: {', '.join(self.disabled_rules)}\n"
+        names = [name for rule_list in self.rule_lists for name in rule_list.disabled_names()]
+        return f"\nregras desligadas: {', '.join(names)}\n" if names else ""
 
     def _warnings(self) -> str:
         text = ""

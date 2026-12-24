@@ -66,7 +66,7 @@ class BranchTest(GitTestCase):
         folder.mkdir()
         output = self.run_script(folder=folder).stdout
         self.assertIn("[../new.gd:3](../new.gd#L3)\n", output)
-        path = Path(unquote(re.match(r"guia: \[4\.8\.rst\]\((.*)\)\n\n", output).group(1)))
+        path = Path(unquote(re.search(r"^guia: \[4\.8\.rst\]\((.*)\)\n\n", output, re.M).group(1)))
         self.assertEqual(1, output.count("](" + quote(path.as_posix(), safe="/:")))
         name, line = re.search(r"   - guia: (.*):(\d+)\n", output).groups()
         self.assertEqual(path.name, name)
@@ -211,6 +211,14 @@ class BranchTest(GitTestCase):
         result = self.run_script(arguments=("--answers", *option))
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
 
+    def test_shows_the_titles_without_results(self):
+        self.write("a.gd", "extends Node\n")
+        self.assertEqual(
+            "## Style guide oficial do Godot\n\nNenhum resultado.\n\n"
+            "## Total\n\n0 obrigatório, 0 recomendado, 0 a revisar\n",
+            self.run_script().stdout,
+        )
+
     def test_shows_the_disabled_rules(self):
         self.write("a.gd", "extends Node\n")
         self.assertNotIn("regras desligadas", self.run_script().stdout)
@@ -253,7 +261,8 @@ class BranchTest(GitTestCase):
         self.write("a.gd", "extends Node\n\n\n" + functions("_b"))
         option = "--no-official-style-guide"
         output = self.run_script(arguments=(option, "--custom-rules")).stdout
-        self.assertTrue(output.startswith("1. [a.gd:4]"), output)
+        self.assertTrue(output.startswith("## Regras personalizadas\n\n1. [a.gd:4]"), output)
+        self.assertNotIn("## Style guide", output)
         self.assertIn("\n1 obrigatório, 0 recomendado, 0 a revisar\n", output)
         result = self.run_script(arguments=(option,))
         self.assertEqual(2, result.returncode)

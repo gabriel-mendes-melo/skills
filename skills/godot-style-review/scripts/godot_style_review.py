@@ -18,7 +18,7 @@ Uso, dentro da pasta de um projeto Godot:
     python godot_style_review.py --answers 1=sim 2=não 3=dúvida
         grava a lista final, já com as respostas aos `a revisar` numerados pelo `--reviews`
 
-Com as duas pastas ligadas, cada uma tem a sua lista.
+Cada pasta ligada tem a sua lista, com um título. O `--reviews` não tem títulos.
 
 Resultados:
     obrigatório  quebra uma ordem do guia ou uma regra do custom_rules
@@ -30,12 +30,16 @@ fazer. Todo `a revisar` traz uma pergunta de sim ou não: "sim" quer dizer que o
 regra, e "não", que ele tem o problema da linha `se não` e precisa da solução.
 
 Exemplo da saída, em markdown:
+    ## Style guide oficial do Godot
+
     guia: [4.8.rst](C:/skills/godot-style-review/references/4.8.rst)
 
     1. [ball/ball.gd:5](ball/ball.gd#L5)
        - obrigatório: falta o zero antes ou depois do ponto em `400.` [Numbers: omitted-zero]
        - solução: `400.0`
        - guia: 4.8.rst:576
+
+    ## Total
 
     1 obrigatório, 0 recomendado, 0 a revisar
 
@@ -144,11 +148,8 @@ def review_branch(root: Path, arguments: argparse.Namespace) -> int:
     warning = version_warning(root) if arguments.official_style_guide else ""
     print(warning, end="", flush=True)
     results = check_branch(Repository(root), arguments)
-    has_both = arguments.official_style_guide and arguments.custom_rules
-    disabled = [name for rules in chosen_lists(arguments) for name in rules.disabled_names()]
-    report = Report(
-        root, results, arguments.max_problems, arguments.max_questions, has_both, disabled
-    )
+    lists = chosen_lists(arguments)
+    report = Report(root, results, arguments.max_problems, arguments.max_questions, lists)
     if arguments.reviews:
         print(report.reviews(), end="")
         return 0
