@@ -15,8 +15,9 @@ Uso, dentro da pasta de um projeto Godot:
     python godot_style_review.py --max-questions 50         mostra até 50 `a revisar`
     python godot_style_review.py --max-problems 50          mostra até 50 dos outros resultados
     python godot_style_review.py --reviews                  mostra só os `a revisar`
-    python godot_style_review.py --answers 1=sim 2=não 3=dúvida
-        grava a lista final, já com as respostas aos `a revisar` numerados pelo `--reviews`
+        e guarda o resultado inteiro no arquivo da linha `revisão:`
+    python godot_style_review.py --answers <arquivo> 1=sim 2=não 3=dúvida
+        grava a lista final a partir desse arquivo, já com as respostas aos `a revisar`
 
 Cada pasta ligada tem a sua lista, com um título. O `--reviews` não tem títulos.
 
@@ -49,7 +50,8 @@ param em `MAX_QUESTIONS`, ou no número dado em `--max-questions`. Um aviso no f
 ficaram de fora, e outra linha, quais regras estão desligadas. Um `a revisar` que virou
 `obrigatório` pela resposta não conta para o `--max-problems`.
 
-No `--answers`, "sim" tira o item da lista, "não" o troca por `obrigatório` e "dúvida" o mantém. A
+O `--answers` não confere nada de novo: o código e os parâmetros que valem são os do `--reviews`.
+Nele, "sim" tira o item da lista, "não" o troca por `obrigatório` e "dúvida" o mantém. A
 lista final fica num arquivo da pasta temporária do sistema, e a saída mostra o caminho dele.
 
 Código de saída com `--reviews` ou `--answers`: 0, ou 2 quando o script falha.
@@ -77,6 +79,7 @@ from linter import check_custom_rules, check_official_style_guide
 from project import find_project_root
 from report import MAX_PROBLEMS, MAX_QUESTIONS, Report, markdown_link, version_warning
 from rule_index import CUSTOM_RULES, OFFICIAL_STYLE_GUIDE, disable_rules
+from saved_review import SavedReview, load_review, save_review
 
 
 def main() -> int:
@@ -84,6 +87,8 @@ def main() -> int:
         stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     arguments = read_arguments()
     try:
+        if arguments.answers:
+            return answer_review(*arguments.answers)
         return review_branch(find_project_root(Path.cwd()), arguments)
     except CheckError as error:
         print(f"erro: {error}", file=sys.stderr)
@@ -134,9 +139,10 @@ def read_arguments() -> argparse.Namespace:
     mode.add_argument("--reviews", action="store_true", help="mostra só os `a revisar`")
     mode.add_argument(
         "--answers",
-        nargs="*",
-        metavar="NÚMERO=RESPOSTA",
-        help="grava a lista final com as respostas: sim, não ou dúvida",
+        nargs="+",
+        metavar=("ARQUIVO", "NÚMERO=RESPOSTA"),
+        help="grava a lista final da revisão guardada pelo --reviews neste arquivo, com as "
+        "respostas: sim, não ou dúvida; ignora os outros parâmetros",
     )
     return parser.parse_args()
 
@@ -148,18 +154,30 @@ def review_branch(root: Path, arguments: argparse.Namespace) -> int:
     warning = version_warning(root) if arguments.official_style_guide else ""
     print(warning, end="", flush=True)
     results = check_branch(Repository(root), arguments)
-    lists = chosen_lists(arguments)
-    report = Report(root, results, arguments.max_problems, arguments.max_questions, lists)
+    report = make_report(root, results, arguments)
     if arguments.reviews:
-        print(report.reviews(), end="")
-        return 0
-    if arguments.answers is not None:
-        report.answer(arguments.answers)
-        path = save_final_list(root, warning + report.full())
-        print(f"lista final: {markdown_link(path.name, path.as_posix())}")
+        path = save_review(SavedReview(root, vars(arguments), warning, results))
+        print(f"{report.reviews()}\nrevisão: {path.as_posix()}")
         return 0
     print(report.full(), end="")
     return 1 if any(finding.level == REQUIRED for _, finding in results) else 0
+
+
+def answer_review(path: str, *answers: str) -> int:
+    """Aplica as respostas à revisão guardada e grava a lista final."""
+    review = load_review(path)
+    arguments = argparse.Namespace(**review.options)
+    disable_rules(arguments.disable_rules)
+    report = make_report(review.root, review.results, arguments)
+    report.answer(list(answers))
+    final_path = save_final_list(review.root, review.warning + report.full())
+    print(f"lista final: {markdown_link(final_path.name, final_path.as_posix())}")
+    return 0
+
+
+def make_report(root: Path, results: list[Result], arguments: argparse.Namespace) -> Report:
+    lists = chosen_lists(arguments)
+    return Report(root, results, arguments.max_problems, arguments.max_questions, lists)
 
 
 def validate(arguments: argparse.Namespace) -> None:

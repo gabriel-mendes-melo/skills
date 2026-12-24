@@ -46,6 +46,20 @@ class BranchTest(GitTestCase):
             encoding="utf-8",
         )
 
+    def start_review(self, *arguments: str) -> tuple[str, str]:
+        """A saída do `--reviews` e o arquivo em que ele guardou a revisão."""
+        result = self.run_script(arguments=("--reviews", *arguments))
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        output, path = re.fullmatch(r"(.*)\nrevisão: (.+)\n", result.stdout, re.S).groups()
+        self.addCleanup(Path(path).unlink)
+        return output, path
+
+    def final_list(self, *answers: str) -> str:
+        result = self.run_script(arguments=("--answers", *answers))
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        path = re.fullmatch(r"lista final: \[.+\]\((.+)\)\n", result.stdout).group(1)
+        return Path(unquote(path)).read_text(encoding="utf-8")
+
     def test_ignores_code_from_before_the_branch(self):
         self.write("old.gd", "extends Node\n\nvar _a := 0\nvar _b: int\n")
         result = self.run_script()
@@ -126,20 +140,41 @@ class BranchTest(GitTestCase):
     def test_builds_the_final_list_from_the_answers(self):
         self.write("a.gd", "extends Node\n\nsignal b\nsignal c\nsignal d\n")
         self.write("e.gd", "extends Node\n\nvar _a := 0\n")
-        result = self.run_script(arguments=("--reviews",))
-        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-        self.assertTrue(result.stdout.endswith("\n3 a revisar\n"), result.stdout)
-        self.assertNotIn("obrigatório", result.stdout)
+        output, path = self.start_review()
+        self.assertTrue(output.endswith("\n3 a revisar\n"), output)
+        self.assertNotIn("obrigatório", output)
 
-        result = self.run_script(arguments=("--answers", "1=sim", "2=não", "3=dúvida"))
-        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-        path = re.fullmatch(r"lista final: \[.+\]\((.+)\)\n", result.stdout).group(1)
-        final = Path(path.replace("%20", " ")).read_text(encoding="utf-8")
+        final = self.final_list(path, "1=sim", "2=não", "3=dúvida")
         self.assertNotIn("`b`", final)
         self.assertIn("   - obrigatório: o sinal `c` não está no passado [Signals", final)
         self.assertIn("   - a revisar: o sinal `d` está no passado?\n", final)
         self.assertIn("\n2 obrigatório, 0 recomendado, 1 a revisar\n", final)
         self.assertEqual(["1", "2", "3"], re.findall(r"^(\d+)\. ", final, re.M))
+
+    def test_answers_match_the_questions_when_the_code_changes(self):
+        self.write("a.gd", "extends Node\n\nsignal opened\nsignal door_open\n")
+        _, path = self.start_review()
+        self.write("a.gd", "extends Node\n\nsignal door_open\nsignal opened\n")
+        final = self.final_list(path, "1=sim", "2=não")
+        self.assertIn("obrigatório: o sinal `door_open` não está no passado", final)
+        self.assertNotIn("`opened`", final)
+
+    def test_final_list_without_answers_is_the_full_list(self):
+        self.write("a.gd", "extends Node\n\nvar _a := 0\n\n\n" + functions("_b"))
+        options = ("--custom-rules", "--disable-rules", "quotes", "--max-problems", "1")
+        full = self.run_script(arguments=options).stdout
+        self.assertIn("--max-problems", full)
+        output, path = self.start_review(*options)
+        answers = [f"{number}=dúvida" for number in re.findall(r"^(\d+)\. ", output, re.M)]
+        self.assertEqual(full, self.final_list(path, *answers))
+
+    def test_rejects_a_wrong_review_file(self):
+        self.write("wrong.json", "{}")
+        for path in ("1=sim", "missing.json", "wrong.json"):
+            with self.subTest(path=path):
+                result = self.run_script(arguments=("--answers", path))
+                self.assertEqual(2, result.returncode)
+                self.assertIn(f"erro: não consegui ler a revisão em `{path}`", result.stderr)
 
     def test_custom_rules_are_optional(self):
         self.write("a.gd", "extends Node\n\n\n" + functions("_pressed", "_b"))
@@ -162,11 +197,12 @@ class BranchTest(GitTestCase):
 
     def test_rejects_wrong_answers(self):
         self.write("a.gd", "extends Node\n\nsignal b\n")
+        _, path = self.start_review()
         for answers in ((), ("1=talvez",), ("2=sim",), ("1=sim", "1=não"), ("1=sim", "2=sim")):
             with self.subTest(answers=answers):
-                result = self.run_script(arguments=("--answers", *answers))
+                result = self.run_script(arguments=("--answers", path, *answers))
                 self.assertEqual(2, result.returncode)
-                self.assertIn("erro:", result.stderr)
+                self.assertRegex(result.stderr, "erro: (há|resposta)")
 
     def test_warns_above_the_default_limit(self):
         self.write("new.gd", "extends Node\n")
@@ -205,11 +241,9 @@ class BranchTest(GitTestCase):
         repeated = ("--disable-rules", "signal-tense", "--disable-rules", "ambiguous-type")
         self.assertEqual(output, self.run_script(arguments=repeated).stdout)
 
-        # A skill repete a opção nos dois comandos, e os números precisam ser os mesmos.
-        reviews = self.run_script(arguments=("--reviews", *option))
-        self.assertEqual("0 a revisar\n", reviews.stdout)
-        result = self.run_script(arguments=("--answers", *option))
-        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        reviews, path = self.start_review(*option)
+        self.assertEqual("0 a revisar\n", reviews)
+        self.assertEqual(output, self.final_list(path))
 
     def test_shows_the_titles_without_results(self):
         self.write("a.gd", "extends Node\n")
@@ -228,10 +262,6 @@ class BranchTest(GitTestCase):
         self.assertTrue(output.endswith("\n\nregras desligadas: quotes, signal-tense\n"), output)
         output = self.run_script(arguments=("--custom-rules", *option)).stdout
         self.assertIn("\nregras desligadas: quotes, signal-tense, dead-code\n", output)
-        result = self.run_script(arguments=("--answers", *option))
-        path = re.fullmatch(r"lista final: \[.+\]\((.+)\)\n", result.stdout).group(1)
-        final = Path(unquote(path)).read_text(encoding="utf-8")
-        self.assertIn("\nregras desligadas: quotes, signal-tense\n", final)
 
     def test_disables_custom_rules_by_name(self):
         self.write("a.gd", "extends Node\n\n\n" + functions("_b"))

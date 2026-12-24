@@ -117,17 +117,17 @@ CUSTOM_RULES = RuleList(
     Entry(True, dead_code.DEAD_CODE, project=dead_code.check),
 )
 
+# Todas as linhas do índice, pelo nome da regra.
+ENTRIES = {entry.rule.id: entry for entry in (*OFFICIAL_STYLE_GUIDE.entries, *CUSTOM_RULES.entries)}
+
 
 def disable_rules(names: list[str]) -> None:
     """Desliga, só nesta execução, as regras com estes nomes, os `id` delas."""
-    entries = {
-        entry.rule.id: entry for entry in (*OFFICIAL_STYLE_GUIDE.entries, *CUSTOM_RULES.entries)
-    }
-    unknown = [name for name in names if name not in entries]
+    unknown = [name for name in names if name not in ENTRIES]
     if unknown:
         raise CheckError(
             f"o --disable-rules não conhece: {', '.join(unknown)}; "
-            f"as regras são: {', '.join(sorted(entries))}"
+            f"as regras são: {', '.join(sorted(ENTRIES))}"
         )
     for name in names:
-        entries[name].enabled = False
+        ENTRIES[name].enabled = False
