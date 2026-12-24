@@ -2,7 +2,7 @@
 name: godot-style-review
 description: Faz o code review da branch atual conferindo se segue o style guide oficial do Godot. Use quando o usuário pedir para conferir o style guide do Godot.
 compatibility: Precisa do git, do Python 3.11 ou mais novo, disponível como `python`, e da branch padrão do remoto definida no repositório (`git remote set-head origin -a`).
-argument-hint: "[--no-official-style-guide] [--custom-rules] [--max-problems <máximo de problemas mostrados>] [--max-questions <máximo de perguntas que a IA responde>]"
+argument-hint: "[--no-official-style-guide] [--custom-rules] [--disable-rules <nomes das regras, separados por espaço>] [--max-problems <máximo de problemas mostrados>] [--max-questions <máximo de perguntas que a IA responde>]"
 ---
 
 # Revisão de estilo de projetos Godot

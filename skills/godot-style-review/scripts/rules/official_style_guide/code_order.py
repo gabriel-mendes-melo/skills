@@ -14,9 +14,11 @@ METHODS_SECTION = "Methods and static functions"
 
 # ordem que o texto do guia manda, em duas seções dele
 PROPERTY_ORDER = Rule(
-    "order", PROPERTIES_SECTION, "Write signal declarations, followed by properties"
+    "property-order", PROPERTIES_SECTION, "Write signal declarations, followed by properties"
 )
-METHOD_ORDER = Rule("order", METHODS_SECTION, "After the class's properties come the methods")
+METHOD_ORDER = Rule(
+    "method-order", METHODS_SECTION, "After the class's properties come the methods"
+)
 # método que talvez seja do Godot fora da ordem
 ORDER_UNCLEAR = Rule(
     "order-unclear", METHODS_SECTION, "Other built-in virtual callbacks, like"

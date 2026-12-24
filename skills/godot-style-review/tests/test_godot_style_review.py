@@ -192,6 +192,39 @@ class BranchTest(GitTestCase):
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertIn("0 obrigatório", result.stdout)
 
+    def test_disables_rules_by_name(self):
+        self.write("a.gd", "extends Node\n\nsignal b\nsignal c\n\nvar _a := 0\nvar D: int\n")
+        output = self.run_script().stdout
+        for rule in ("signal-tense", "ambiguous-type", "variable-name"):
+            self.assertIn(f": {rule}]", output)
+        option = ("--disable-rules", "signal-tense", "ambiguous-type")
+        output = self.run_script(arguments=option).stdout
+        self.assertNotIn(": signal-tense]", output)
+        self.assertNotIn(": ambiguous-type]", output)
+        self.assertIn(": variable-name]", output)
+        repeated = ("--disable-rules", "signal-tense", "--disable-rules", "ambiguous-type")
+        self.assertEqual(output, self.run_script(arguments=repeated).stdout)
+
+        # A skill repete a opção nos dois comandos, e os números precisam ser os mesmos.
+        reviews = self.run_script(arguments=("--reviews", *option))
+        self.assertEqual("0 a revisar\n", reviews.stdout)
+        result = self.run_script(arguments=("--answers", *option))
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+
+    def test_disables_custom_rules_by_name(self):
+        self.write("a.gd", "extends Node\n\n\n" + functions("_b"))
+        custom = ("--custom-rules", "--disable-rules", "dead-code")
+        self.assertNotIn(": dead-code]", self.run_script(arguments=custom).stdout)
+        result = self.run_script(arguments=("--no-official-style-guide", *custom))
+        self.assertEqual(2, result.returncode)
+        self.assertIn("erro: nenhuma regra ligada", result.stderr)
+
+    def test_rejects_unknown_rule_names(self):
+        result = self.run_script(arguments=("--disable-rules", "quotes", "line-lenght"))
+        self.assertEqual(2, result.returncode)
+        self.assertIn("erro: o --disable-rules não conhece: line-lenght; ", result.stderr)
+        self.assertIn("line-length, ", result.stderr)
+
     def test_fails_on_unreadable_code(self):
         self.write("new.gd", "var _a = (\n")
         self.assertEqual(2, self.run_script().returncode)

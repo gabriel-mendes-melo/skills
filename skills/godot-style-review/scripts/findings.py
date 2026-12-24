@@ -147,6 +147,9 @@ class RuleList:
             method(target, findings)
         return findings.items
 
+    def has_enabled_rules(self) -> bool:
+        return bool(self._enabled_rules())
+
     def _enabled_rules(self) -> set[Rule]:
         return {entry.rule for entry in self.entries if entry.enabled}
 

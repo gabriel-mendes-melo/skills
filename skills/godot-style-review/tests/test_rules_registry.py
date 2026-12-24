@@ -34,6 +34,10 @@ class RegistryTest(RuleTestCase):
             self.assertCountEqual([rule.id for rule in created], listed, message)
             self.assertEqual(set(created), set(rule_list.rules), message)
 
+    def test_rule_names_are_unique(self):
+        names = [entry.rule.id for entry in ALL_ENTRIES]
+        self.assertCountEqual(set(names), names, "o --disable-rules acha a regra pelo nome")
+
     def test_every_entry_points_to_the_file_of_its_rule(self):
         for entry in ALL_ENTRIES:
             with self.subTest(rule=entry.rule.id):

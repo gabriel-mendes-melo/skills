@@ -14,7 +14,7 @@ from rules.utils.name_format import to_snake_case
 
 # O que o script acusa em exemplos do guia sem a marca de ruim, e por que está certo.
 EXPECTED_IN_GUIDE = {
-    ("Indentation", "order"): "trechos soltos no mesmo bloco, não um arquivo",
+    ("Indentation", "property-order"): "trechos soltos no mesmo bloco, não um arquivo",
     ("Functions and variables", "blank-lines"): "trechos soltos no mesmo bloco, não um arquivo",
     ("Whitespace", "operator-spaces"): "exemplo ruim de alinhamento, que o guia não marcou",
 }

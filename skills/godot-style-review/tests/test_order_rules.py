@@ -22,7 +22,7 @@ class OrderTest(RuleTestCase):
 
     def test_methods(self):
         cases = [
-            # Nomes na ordem do arquivo, achados `order`, achados `order-list`.
+            # Nomes na ordem do arquivo, achados `method-order`, achados `order-list`.
             (["_init", "_enter_tree", "_ready", "_process", "_physics_process", "_input"], [], []),
             (["_ready", "_unhandled_input", "_physics_process", "run", "_go"], [], []),
             (["+_static_init", "+make", "_init", "_ready"], [], []),
@@ -39,7 +39,7 @@ class OrderTest(RuleTestCase):
         ]
         for names, required, recommended in cases:
             code = functions(*names)
-            self.assert_found("order", code, *[(line, REQUIRED) for line in required])
+            self.assert_found("method-order", code, *[(line, REQUIRED) for line in required])
             self.assert_found("order-list", code, *[(line, RECOMMENDED) for line in recommended])
 
     def test_public_before_private(self):
@@ -52,16 +52,16 @@ class OrderTest(RuleTestCase):
         for parent in ("Base", '"res://base.gd"', '"base.gd"', '"uid://base"'):
             header = f"extends {parent}\n\n\n"
             first = header + functions("_attack", "run")
-            self.assert_found("order", first, others=self.BASE)
+            self.assert_found("method-order", first, others=self.BASE)
             self.assert_found("order-list", first, others=self.BASE)
             last = header + functions("run", "_attack")
             self.assert_found("order-list", last, (8, RECOMMENDED), others=self.BASE)
         stranger = "extends Node\n\n\n" + functions("_attack", "run")
-        self.assert_found("order", stranger, (8, REQUIRED), others=self.BASE)
+        self.assert_found("method-order", stranger, (8, REQUIRED), others=self.BASE)
         middle = {**self.BASE, "middle.gd": "class_name Middle\nextends Base\n"}
         grandchild = "extends Middle\n\n\n" + functions("_attack", "run")
-        self.assert_found("order", grandchild, others=middle)
-        self.assert_found("order", "class_name A\nextends A\n\n\n" + functions("run"))
+        self.assert_found("method-order", grandchild, others=middle)
+        self.assert_found("method-order", "class_name A\nextends A\n\n\n" + functions("run"))
 
 
 if __name__ == "__main__":

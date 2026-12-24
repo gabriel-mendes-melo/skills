@@ -6,7 +6,7 @@ Skills do Claude Code empacotadas como o plugin `gabriel-mendes-skills`.
 
 | Skill | O que faz |
 | --- | --- |
-| `godot-style-review` | Confere se as mudanças da branch atual seguem o style guide oficial do Godot. Com `--custom-rules`, confere também regras que não estão nele, como não deixar código morto. Com `--no-official-style-guide`, não confere o guia oficial. |
+| `godot-style-review` | Confere se as mudanças da branch atual seguem o style guide oficial do Godot. Com `--custom-rules`, confere também regras que não estão nele, como não deixar código morto. Com `--no-official-style-guide`, não confere o guia oficial. Com `--disable-rules`, não confere as regras indicadas. |
 
 ## Instalação
 
@@ -22,6 +22,14 @@ A skill fica disponível como:
 ```
 /gabriel-mendes-skills:godot-style-review
 ```
+
+Para não conferir algumas regras, passe os nomes delas, separados por espaço:
+
+```
+/gabriel-mendes-skills:godot-style-review --disable-rules line-length quotes
+```
+
+O nome da regra aparece entre colchetes em cada resultado, depois da seção: em `[Numbers: omitted-zero]`, é `omitted-zero`. Um nome errado mostra a lista de todas as regras.
 
 As dependências da `godot-style-review` estão no campo `compatibility` do [SKILL.md](skills/godot-style-review/SKILL.md) dela.
 
@@ -73,7 +81,7 @@ O `script=` diz o que o método recebe, um arquivo `.gd`. Os outros são `scene=
 
 **Mudanças comuns:**
 
-- **Desligar uma regra:** troque o `True` dela por `False` no [rule_index.py](skills/godot-style-review/scripts/rule_index.py). Os testes continuam passando.
+- **Desligar uma regra para todos, por padrão:** troque o `True` dela por `False` no [rule_index.py](skills/godot-style-review/scripts/rule_index.py). Os testes continuam passando.
 - **Criar uma regra num arquivo que já existe:** crie a `Rule`, confira-a a partir do `check()` e ponha uma linha no índice.
 - **Criar um arquivo de regras:** copie o formato de um pequeno, como o [one_statement.py](skills/godot-style-review/scripts/rules/official_style_guide/one_statement.py), e ponha uma linha no índice para cada regra. Os testes acusam a regra que ficar fora dele.
 

@@ -10,6 +10,8 @@ Uso, dentro da pasta de um projeto Godot:
     python godot_style_review.py --base develop             compara com a branch informada
     python godot_style_review.py --custom-rules             confere também as regras do custom_rules
     python godot_style_review.py --no-official-style-guide  não confere o guia oficial
+    python godot_style_review.py --disable-rules line-length quotes
+        não confere estas regras, dadas pelo nome que aparece no fim de cada resultado
     python godot_style_review.py --max-questions 50         mostra até 50 `a revisar`
     python godot_style_review.py --max-problems 50          mostra até 50 dos outros resultados
     python godot_style_review.py --reviews                  mostra só os `a revisar`
@@ -70,6 +72,7 @@ from git import Repository
 from linter import check_custom_rules, check_official_style_guide
 from project import find_project_root
 from report import MAX_PROBLEMS, MAX_QUESTIONS, Report, markdown_link, version_warning
+from rule_index import CUSTOM_RULES, OFFICIAL_STYLE_GUIDE, disable_rules
 
 
 def main() -> int:
@@ -104,6 +107,14 @@ def read_arguments() -> argparse.Namespace:
         help="confere as regras que não estão no guia; desligado por padrão",
     )
     parser.add_argument(
+        "--disable-rules",
+        nargs="+",
+        action="extend",
+        default=[],
+        metavar="REGRA",
+        help="não confere estas regras, dadas pelo nome, como em `line-length quotes`",
+    )
+    parser.add_argument(
         "--max-questions",
         type=int,
         default=MAX_QUESTIONS,
@@ -128,6 +139,7 @@ def read_arguments() -> argparse.Namespace:
 
 def review_branch(root: Path, arguments: argparse.Namespace) -> int:
     """Confere a branch, mostra o resultado e devolve o código de saída."""
+    disable_rules(arguments.disable_rules)
     validate(arguments)
     warning = version_warning(root) if arguments.official_style_guide else ""
     print(warning, end="", flush=True)
@@ -153,6 +165,10 @@ def validate(arguments: argparse.Namespace) -> None:
         raise CheckError("o --max-problems precisa ser 1 ou mais")
     if not arguments.official_style_guide and not arguments.custom_rules:
         raise CheckError("nenhuma regra ligada; use o --official-style-guide ou o --custom-rules")
+    guide_on = arguments.official_style_guide and OFFICIAL_STYLE_GUIDE.has_enabled_rules()
+    custom_on = arguments.custom_rules and CUSTOM_RULES.has_enabled_rules()
+    if not guide_on and not custom_on:
+        raise CheckError("nenhuma regra ligada; tire alguma do --disable-rules")
 
 
 def check_branch(repository: Repository, arguments: argparse.Namespace) -> list[Result]:
