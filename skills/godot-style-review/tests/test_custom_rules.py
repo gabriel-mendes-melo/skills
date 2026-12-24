@@ -1,44 +1,26 @@
-#!/usr/bin/env python3
-"""Testes do custom_rules.py.
-
-Uso:
-    python test_custom_rules.py
-"""
+"""Testes das regras personalizadas."""
 
 from __future__ import annotations
 
-import subprocess
-import sys
-import tempfile
 import unittest
-from pathlib import Path
-from unittest import mock
 
-sys.dont_write_bytecode = True
-SKILL_PATH = Path(__file__).resolve().parent.parent
-sys.path[:0] = [str(SKILL_PATH / "scripts"), str(SKILL_PATH / "custom-rules")]
+from support import AllRulesTestCase, GitTestCase
 
-import custom_rules as checker
-from gdscript_diff import REQUIRED, REVIEW, CheckError, Repository
-
-
-def setUpModule():
-    """Os testes conferem todas as regras, mesmo as que estiverem desligadas no índice."""
-    patch = mock.patch.dict(checker.RULES, dict.fromkeys(checker.RULES, True))
-    patch.start()
-    unittest.addModuleCleanup(patch.stop)
+from findings import REQUIRED, REVIEW, CheckError
+from git import Repository
+from linter import check_custom_rules, check_texts
 
 
 def in_ready(*lines: str) -> str:
     return "func _ready():\n" + "".join(f"\t{line}\n" for line in lines)
 
 
-class DeadCodeTest(unittest.TestCase):
+class DeadCodeTest(AllRulesTestCase):
     def assert_found(self, code: str, *expected: tuple[int, str], **others: str) -> None:
         """Confere o `a.gd`. Os outros arquivos vêm como `b_gd` ou `b_tscn`."""
         texts = {"a.gd": code}
         texts |= {".".join(name.rsplit("_", 1)): text for name, text in others.items()}
-        found = checker.check_rules(checker.Usage(texts, {})).get("a.gd", [])
+        found = check_texts(texts, {}).get("a.gd", [])
         self.assertEqual(sorted(expected), sorted((f.line, f.level) for f in found), found)
         for finding in found:
             is_review = finding.level == REVIEW
@@ -116,7 +98,7 @@ class DeadCodeTest(unittest.TestCase):
             "addons/gut/test.gd": "class_name GutTest\n",
             "a.gd": "extends GutTest\nfunc test_a():\n\tpass\n",
         }
-        self.assertEqual({}, checker.check_rules(checker.Usage(texts, {})))
+        self.assertEqual({}, check_texts(texts, {}))
 
     def test_used_from_another_file(self):
         code = "class_name A\nfunc reset():\n\tpass\n"
@@ -155,30 +137,18 @@ class DeadCodeTest(unittest.TestCase):
         self.assert_found("var a = 1\n", (1, REQUIRED), b_tscn='[node name="a" type="Node"]\n')
 
 
-class BranchTest(unittest.TestCase):
-    """O projeto inteiro, num repositório git de verdade."""
+class BranchTest(GitTestCase):
+    """As mudanças da branch, no projeto inteiro."""
 
     def setUp(self):
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        self.root = Path(folder.name)
-        self.git("init", "-q")
-        self.git("config", "core.autocrlf", "false")
-        self.write("project.godot", "config_version=5\n")
+        super().setUp()
         self.write("old.gd", "class_name Old\n\nvar dead = 1\n\n\nfunc a():\n\tpass\n")
         self.write("user.gd", in_ready("Old.new().a()"))
-        self.git("add", ".")
-        self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base")
-
-    def git(self, *arguments: str) -> None:
-        subprocess.run(["git", "-C", str(self.root), *arguments], check=True, capture_output=True)
-
-    def write(self, path: str, text: str) -> None:
-        (self.root / path).write_bytes(text.encode("utf-8"))
+        self.commit()
 
     def check(self) -> list[tuple[str, int, str]]:
         repository = Repository(self.root)
-        results = checker.check_project(repository, repository.starting_point("HEAD"))
+        results = check_custom_rules(repository, repository.starting_point("HEAD"))
         return [(path, finding.line, finding.message) for path, finding in results]
 
     def test_ignores_code_from_before_the_branch(self):

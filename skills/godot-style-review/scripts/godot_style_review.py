@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Confere o estilo das mudanças da branch num projeto Godot.
 
-As regras ficam em duas pastas:
-    official-style-guide  o GDScript style guide do Godot; ligado por padrão
-    custom-rules          regras que não estão no guia; desligadas por padrão
+O índice das regras é o rule_index.py. Elas ficam em duas pastas:
+    official_style_guide  o GDScript style guide do Godot; ligado por padrão
+    custom_rules          regras que não estão no guia; desligadas por padrão
 
 Uso, dentro da pasta de um projeto Godot:
     python godot_style_review.py                            compara com a branch padrão do remoto
     python godot_style_review.py --base develop             compara com a branch informada
-    python godot_style_review.py --custom-rules             confere também as regras do custom-rules
+    python godot_style_review.py --custom-rules             confere também as regras do custom_rules
     python godot_style_review.py --no-official-style-guide  não confere o guia oficial
     python godot_style_review.py --max-questions 50         mostra até 50 `a revisar`
     python godot_style_review.py --max-problems 50          mostra até 50 dos outros resultados
@@ -19,7 +19,7 @@ Uso, dentro da pasta de um projeto Godot:
 Com as duas pastas ligadas, cada uma tem a sua lista.
 
 Resultados:
-    obrigatório  quebra uma ordem do guia ou uma regra do custom-rules
+    obrigatório  quebra uma ordem do guia ou uma regra do custom_rules
     recomendado  não segue uma sugestão do guia
     a revisar    a regra não se resolve só pelos símbolos do código
 
@@ -28,7 +28,7 @@ fazer. Todo `a revisar` traz uma pergunta de sim ou não: "sim" quer dizer que o
 regra, e "não", que ele tem o problema da linha `se não` e precisa da solução.
 
 Exemplo da saída, em markdown:
-    guia: [4.8.rst](C:/skills/godot-style-review/official-style-guide/4.8.rst)
+    guia: [4.8.rst](C:/skills/godot-style-review/references/4.8.rst)
 
     1. [ball/ball.gd:5](ball/ball.gd#L5)
        - obrigatório: falta o zero antes ou depois do ponto em `400.` [Numbers: omitted-zero]
@@ -59,194 +59,34 @@ if sys.version_info < (3, 11):
 
 import argparse
 import tempfile
-from dataclasses import replace
+import traceback
 from pathlib import Path
 
 # Sem isso, os imports abaixo criariam pastas `__pycache__` na skill.
 sys.dont_write_bytecode = True
-SKILL_PATH = Path(__file__).resolve().parent.parent
-sys.path += [str(SKILL_PATH / "official-style-guide"), str(SKILL_PATH / "custom-rules")]
 
-import custom_rules
-import official_style_guide
-from gdscript_diff import (
-    RECOMMENDED,
-    REQUIRED,
-    REVIEW,
-    CheckError,
-    Finding,
-    Repository,
-    count_levels,
-    markdown_link,
-    numbered,
-    result_text,
-    run,
-)
-
-# Máximo de `a revisar` por execução, quando não há `--max-questions`.
-MAX_QUESTIONS = 100
-
-# Máximo de `obrigatório` e `recomendado`, juntos, quando não há `--max-problems`.
-MAX_PROBLEMS = 100
-
-ANSWERS = ("sim", "não", "dúvida")
-
-
-class Report:
-    """Os resultados sem repetição, prontos para virar markdown."""
-
-    def __init__(
-        self,
-        root: Path,
-        results: list[tuple[str, Finding]],
-        max_problems: int,
-        max_questions: int,
-        has_both: bool,
-    ):
-        self.root = root
-        self.has_both = has_both
-        self.max_problems = max_problems
-        self.max_questions = max_questions
-        self.links = official_style_guide.guide_links()
-        unique = {self.text(result): result for result in results}
-        reviews = [result for result in unique.values() if result[1].level == REVIEW]
-        others = self.by_level([x for x in unique.values() if x[1].level != REVIEW])
-        self.results = others[:max_problems] + reviews[:max_questions]
-        self.review_count = len(reviews[:max_questions])
-        self.hidden_questions = len(reviews[max_questions:])
-        self.hidden_problems = len(others[max_problems:])
-
-    @staticmethod
-    def by_level(results: list[tuple[str, Finding]]) -> list[tuple[str, Finding]]:
-        """Os resultados por nível. Dentro de cada nível, a ordem não muda."""
-        order = (REQUIRED, RECOMMENDED, REVIEW)
-        return sorted(results, key=lambda result: order.index(result[1].level))
-
-    def text(self, result: tuple[str, Finding]) -> str:
-        path, finding = result
-        # As regras do custom-rules não têm trecho do guia.
-        excerpt = official_style_guide.quote_for(finding)
-        detail = f"guia: {self.links[excerpt]}" if excerpt else ""
-        return result_text(self.root, path, finding, detail)
-
-    def listing(self, results: list[tuple[str, Finding]], start: int = 1) -> str:
-        header = ""
-        if any(official_style_guide.quote_for(finding) for _, finding in results):
-            guide = official_style_guide.GUIDE_PATH
-            header = f"guia: {markdown_link(guide.name, guide.as_posix())}\n\n"
-        return header + numbered([self.text(result) for result in results], start)
-
-    def lists(self) -> str:
-        """Uma lista só ou, com as duas pastas ligadas, uma para cada. A numeração é contínua."""
-        if not self.has_both:
-            return self.listing(self.results)
-        guide = [x for x in self.results if x[1].section != custom_rules.SECTION]
-        custom = [x for x in self.results if x[1].section == custom_rules.SECTION]
-        empty = "Nenhum resultado.\n\n"
-        return (
-            f"## Style guide oficial do Godot\n\n{self.listing(guide) or empty}"
-            "## Regras personalizadas\n\n"
-            f"{self.listing(custom, len(guide) + 1) or empty}"
-            "## Total\n\n"
-        )
-
-    def reviews(self) -> str:
-        reviews = [result for result in self.results if result[1].level == REVIEW]
-        return f"{self.listing(reviews)}{len(reviews)} {REVIEW}\n"
-
-    def answer(self, answers: dict[int, str]) -> None:
-        """Aplica as respostas. Os números são os da saída do `--reviews`."""
-        answered = []
-        number = 0
-        for path, finding in self.results:
-            if finding.level == REVIEW:
-                number += 1
-                if answers[number] == "sim":
-                    continue
-                if answers[number] == "não":
-                    finding = replace(
-                        finding, level=REQUIRED, message=finding.problem, problem=""
-                    )
-            answered.append((path, finding))
-        self.results = self.by_level(answered)
-
-    def full(self) -> str:
-        levels = [finding.level for _, finding in self.results]
-        text = f"{self.lists()}{count_levels(levels)}\n"
-        for hidden, what, option in (
-            (self.hidden_problems, "`obrigatório` ou `recomendado`", "--max-problems"),
-            (self.hidden_questions, "`a revisar`", "--max-questions"),
-        ):
-            if hidden:
-                text += (
-                    f"\naviso: o resultado não cobre o PR inteiro, porque há mais {hidden} {what}; "
-                    f"para ver todos, aumente o {option}\n"
-                )
-        for limit, default, option in (
-            (self.max_problems, MAX_PROBLEMS, "--max-problems"),
-            (self.max_questions, MAX_QUESTIONS, "--max-questions"),
-        ):
-            if limit > default:
-                text += (
-                    f"\naviso: com o {option} acima de {default}, a revisão pode ter mais erros\n"
-                )
-        return text
-
-
-def read_answers(texts: list[str], total: int) -> dict[int, str]:
-    answers = {}
-    for text in texts:
-        number, _, answer = text.partition("=")
-        if not number.isdecimal() or answer not in ANSWERS or int(number) in answers:
-            raise CheckError(
-                f"resposta inválida ou repetida: `{text}`; use uma por item, como em 1=sim, "
-                "2=não ou 3=dúvida"
-            )
-        answers[int(number)] = answer
-    if set(answers) != set(range(1, total + 1)):
-        raise CheckError(
-            f"há {total} `a revisar`, e o --answers precisa de uma resposta para cada um, com os "
-            "números da saída do --reviews"
-        )
-    return answers
-
-
-def check_branch(root: Path, arguments: argparse.Namespace) -> list[tuple[str, Finding]]:
-    if arguments.max_questions < 1:
-        raise CheckError("o --max-questions precisa ser 1 ou mais")
-    if arguments.max_problems < 1:
-        raise CheckError("o --max-problems precisa ser 1 ou mais")
-    uses_guide, uses_custom = arguments.official_style_guide, arguments.custom_rules
-    if not uses_guide and not uses_custom:
-        raise CheckError("nenhuma regra ligada; use o --official-style-guide ou o --custom-rules")
-    warning = official_style_guide.version_warning(root) if uses_guide else ""
-    print(warning, end="", flush=True)
-    repository = Repository(root)
-    commit = repository.starting_point(arguments.base or repository.default_base())
-    results = []
-    if uses_guide:
-        results += official_style_guide.check_project(repository, commit)
-    if uses_custom:
-        results += custom_rules.check_project(repository, commit)
-    has_both = uses_guide and uses_custom
-    report = Report(root, results, arguments.max_problems, arguments.max_questions, has_both)
-    if arguments.reviews:
-        print(report.reviews(), end="")
-        return []
-    if arguments.answers is None:
-        print(report.full(), end="")
-        return results
-    report.answer(read_answers(arguments.answers, report.review_count))
-    path = Path(tempfile.gettempdir()) / f"godot-style-review-{root.name}.md"
-    try:
-        path.write_text(warning + report.full(), encoding="utf-8", newline="\n")
-    except OSError as error:
-        raise CheckError(f"não consegui gravar {path}: {error.strerror}") from None
-    print(f"lista final: {markdown_link(path.name, path.as_posix())}")
-    return []
+from findings import REQUIRED, CheckError, Result
+from git import Repository
+from linter import check_custom_rules, check_official_style_guide
+from project import find_project_root
+from report import MAX_PROBLEMS, MAX_QUESTIONS, Report, markdown_link, version_warning
 
 
 def main() -> int:
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+    arguments = read_arguments()
+    try:
+        return review_branch(find_project_root(Path.cwd()), arguments)
+    except CheckError as error:
+        print(f"erro: {error}", file=sys.stderr)
+    except Exception as error:
+        traceback.print_exc()
+        print(f"erro: falha inesperada no script: {error!r}", file=sys.stderr)
+    return 2
+
+
+def read_arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Confere o estilo das mudanças da branch num projeto Godot."
     )
@@ -283,7 +123,55 @@ def main() -> int:
         metavar="NÚMERO=RESPOSTA",
         help="grava a lista final com as respostas: sim, não ou dúvida",
     )
-    return run(check_branch, parser)
+    return parser.parse_args()
+
+
+def review_branch(root: Path, arguments: argparse.Namespace) -> int:
+    """Confere a branch, mostra o resultado e devolve o código de saída."""
+    validate(arguments)
+    warning = version_warning(root) if arguments.official_style_guide else ""
+    print(warning, end="", flush=True)
+    results = check_branch(Repository(root), arguments)
+    has_both = arguments.official_style_guide and arguments.custom_rules
+    report = Report(root, results, arguments.max_problems, arguments.max_questions, has_both)
+    if arguments.reviews:
+        print(report.reviews(), end="")
+        return 0
+    if arguments.answers is not None:
+        report.answer(arguments.answers)
+        path = save_final_list(root, warning + report.full())
+        print(f"lista final: {markdown_link(path.name, path.as_posix())}")
+        return 0
+    print(report.full(), end="")
+    return 1 if any(finding.level == REQUIRED for _, finding in results) else 0
+
+
+def validate(arguments: argparse.Namespace) -> None:
+    if arguments.max_questions < 1:
+        raise CheckError("o --max-questions precisa ser 1 ou mais")
+    if arguments.max_problems < 1:
+        raise CheckError("o --max-problems precisa ser 1 ou mais")
+    if not arguments.official_style_guide and not arguments.custom_rules:
+        raise CheckError("nenhuma regra ligada; use o --official-style-guide ou o --custom-rules")
+
+
+def check_branch(repository: Repository, arguments: argparse.Namespace) -> list[Result]:
+    commit = repository.starting_point(arguments.base or repository.default_base())
+    results = []
+    if arguments.official_style_guide:
+        results += check_official_style_guide(repository, commit)
+    if arguments.custom_rules:
+        results += check_custom_rules(repository, commit)
+    return results
+
+
+def save_final_list(root: Path, text: str) -> Path:
+    path = Path(tempfile.gettempdir()) / f"godot-style-review-{root.name}.md"
+    try:
+        path.write_text(text, encoding="utf-8", newline="\n")
+    except OSError as error:
+        raise CheckError(f"não consegui gravar {path}: {error.strerror}") from None
+    return path
 
 
 if __name__ == "__main__":

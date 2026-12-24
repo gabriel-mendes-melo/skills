@@ -1,0 +1,177 @@
+"""Lê os arquivos do projeto Godot. Não tem regra nenhuma."""
+
+from __future__ import annotations
+
+import posixpath
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+from findings import CheckError
+from parser import (
+    NAMED_KEYWORDS,
+    Declaration,
+    Script,
+    Statement,
+    Token,
+    read_declaration,
+    read_declarations,
+    tokenize,
+)
+
+# --- Leitura dos arquivos de um projeto Godot ---
+
+# Pasta de código de terceiros, que a conferência ignora.
+ADDONS = "addons/"
+
+
+def find_project_root(start: Path) -> Path:
+    for folder in (start, *start.parents):
+        if (folder / "project.godot").is_file():
+            return folder
+    raise CheckError(f"não encontrei um project.godot em {start} nem nas pastas acima")
+
+
+def godot_version(root: Path) -> tuple[int, int] | None:
+    text = read_text(root, "project.godot")
+    match = re.search(r"^config/features=PackedStringArray\((.*?)\)", text, re.M | re.S)
+    version = match and re.search(r'"(\d+)\.(\d+)', match.group(1))
+    return (int(version.group(1)), int(version.group(2))) if version else None
+
+
+def is_code(path: str) -> bool:
+    return path.endswith((".gd", ".tscn"))
+
+
+def read_text(root: Path, path: str) -> str:
+    try:
+        content = (root / path).read_bytes()
+    except OSError as error:
+        raise CheckError(f"não consegui ler {path}: {error.strerror}") from None
+    return content.decode("utf-8", "surrogateescape")
+
+
+def read_script(path: str, text: str) -> Script:
+    try:
+        return Script(text)
+    except CheckError as error:
+        raise CheckError(f"não consegui ler {path}, {error}") from None
+
+
+def names_in(path: str, text: str) -> set[str]:
+    """Nomes que aparecem num arquivo, inclusive dentro de textos, mas não em comentários."""
+    if not path.endswith(".gd"):
+        return set(re.findall(r"\w+", text))
+    try:
+        tokens = tokenize(text.removeprefix("\ufeff"))
+    except CheckError as error:
+        raise CheckError(f"não consegui ler {path}, {error}") from None
+    return {
+        word
+        for token in tokens
+        if token.kind in ("name", "string", "path")
+        for word in re.findall(r"\w+", token.text)
+    }
+
+
+def script_uids(root: Path, paths: list[str]) -> dict[str, str]:
+    """Caminho do script de cada `uid://`."""
+    return {
+        read_text(root, path).strip(): path.removesuffix(".uid")
+        for path in paths
+        if path.endswith((".gd.uid", ".cs.uid"))
+    }
+
+
+# --- O que as regras precisam saber sobre os outros arquivos do projeto ---
+
+
+@dataclass
+class Project:
+    """O que as regras precisam saber sobre os outros arquivos do projeto."""
+
+    words: dict[str, set[str]]  # caminho -> nomes que aparecem no arquivo
+    script_uids: dict[str, str]  # uid:// -> caminho do script
+    texts: dict[str, str]  # caminho -> conteúdo de cada arquivo .gd
+
+    def __post_init__(self) -> None:
+        self._scripts: dict[str, Script | None] = {}
+        self.class_paths = {
+            name: path
+            for path, text in self.texts.items()
+            for name in re.findall(r"^(?:@.*[ \t])?class_name[ \t]+(\w+)", text, re.M)
+        }
+
+    def is_used_outside(self, name: str, path: str) -> bool:
+        return bool(self.other_files_with(name, path))
+
+    def other_files_with(self, name: str, path: str) -> list[str]:
+        return sorted(p for p, words in self.words.items() if p != path and name in words)
+
+    def inherited_methods(self, path: str, owner: Declaration | None) -> set[str]:
+        """Métodos que a classe herda de outros scripts do projeto."""
+        script = self.script(path)
+        if script is None:
+            return set()
+        methods: set[str] = set()
+        seen = set()
+        statements = [owner.statement, *owner.statement.children[:1]] if owner else script.root
+        while (parent := self.parent(path, statements)) is not None:
+            path, body, statements = parent
+            if id(body) in seen:
+                break
+            seen.add(id(body))
+            methods |= {
+                m.name.text
+                for m in read_declarations(body)
+                if m.kind == "func" and m.name and not m.is_static
+            }
+        return methods
+
+    def script(self, path: str) -> Script | None:
+        if path not in self._scripts:
+            try:
+                self._scripts[path] = Script(self.texts[path]) if path in self.texts else None
+            except CheckError:
+                self._scripts[path] = None
+        return self._scripts[path]
+
+    def parent(
+        self, path: str, statements: list[Statement]
+    ) -> tuple[str, list[Statement], list[Statement]] | None:
+        """Caminho, corpo e instruções com o `extends` da classe de cima, se for do projeto."""
+        reference = self._extends_token(statements)
+        if reference is None:
+            return None
+        if reference.kind == "name":
+            script = self.script(path)
+            for member in read_declarations(script.root) if script else []:
+                if member.kind == "class" and member.name and member.name.text == reference.text:
+                    body = member.statement.children
+                    return path, body, [member.statement, *body[:1]]
+            target = self.class_paths.get(reference.text)
+        else:
+            target = self._script_path(reference.text.strip("\"'"), path)
+        script = self.script(target) if target else None
+        return (target, script.root, script.root) if script else None
+
+    @staticmethod
+    def _extends_token(statements: list[Statement]) -> Token | None:
+        """O nome ou o caminho depois do `extends`. None para um nome composto, como `Foo.Bar`."""
+        for statement in statements:
+            tokens = statement.tokens
+            for i, token in enumerate(tokens[:-1]):
+                if token.kind == "name" and token.text == "extends":
+                    is_compound = i + 2 < len(tokens) and tokens[i + 2].text == "."
+                    return None if is_compound else tokens[i + 1]
+            declaration = read_declaration(statement)
+            if declaration and declaration.kind in NAMED_KEYWORDS - {"class_name", "class"}:
+                return None
+        return None
+
+    def _script_path(self, reference: str, path: str) -> str | None:
+        if reference.startswith("uid://"):
+            return self.script_uids.get(reference)
+        if reference.startswith("res://"):
+            return reference.removeprefix("res://")
+        return posixpath.normpath(posixpath.join(posixpath.dirname(path), reference))

@@ -1,0 +1,148 @@
+"""Roda as regras nas mudanças da branch."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from findings import CheckError, Finding, Result
+from git import Change, Repository, compare, keep_from_branch
+from parser import Script
+from project import ADDONS, Project, is_code, names_in, read_script, read_text, script_uids
+from rule_index import CUSTOM_RULES, OFFICIAL_STYLE_GUIDE
+from rules.utils.name_usage import SCENE_SUFFIXES, Usage
+from rules.utils.source_file import SourceFile
+
+# --- Confere as regras do guia nas mudanças da branch ---
+
+GODOT_FILE_SUFFIXES = {".gd", ".tscn", ".tres", ".gdshader"}
+
+
+def check_official_style_guide(repository: Repository, commit: str) -> list[Result]:
+    """Os resultados das mudanças feitas depois de `commit`."""
+    return _ProjectChecker(repository, commit).check()
+
+
+def check_script(path: str, script: Script, project: Project) -> list[Finding]:
+    """Todos os resultados de um arquivo .gd, sem olhar o que a branch mudou."""
+    return OFFICIAL_STYLE_GUIDE.check_script(SourceFile(path, script, project))
+
+
+class _ProjectChecker:
+    def __init__(self, repository: Repository, commit: str):
+        self.root = repository.root
+        self.repository = repository
+        self.commit = commit
+        self.changes = [
+            change for change in repository.changes(commit) if not change.path.startswith(ADDONS)
+        ]
+        self._read_projects()
+
+    def check(self) -> list[Result]:
+        results = []
+        for change in self.changes:
+            found = self._check_file_name(change)
+            if change.path.endswith(".gd"):
+                found += self._check_script(change)
+            elif change.path.endswith(".tscn"):
+                found += self._check_scene(change)
+            found.sort(key=lambda finding: finding.line)
+            results += [(change.path, finding) for finding in found]
+        return results
+
+    def _read_projects(self) -> None:
+        """Lê o projeto como está agora e como era antes da branch."""
+        paths = [path for path in self.repository.files() if not path.startswith(ADDONS)]
+        code = {path: read_text(self.root, path) for path in paths if is_code(path)}
+        words = {path: names_in(path, text) for path, text in code.items()}
+        texts = {path: text for path, text in code.items() if path.endswith(".gd")}
+        uids = script_uids(self.root, paths)
+        self.project = Project(words, uids, texts)
+
+        old_words, old_texts = dict(words), dict(texts)
+        for change in self.changes:
+            old_words.pop(change.path, None)
+            old_texts.pop(change.path, None)
+        for change in self.changes:
+            if change.old_path and is_code(change.old_path):
+                try:
+                    old_text = self.repository.old_text(self.commit, change.old_path)
+                    if change.old_path.endswith(".gd"):
+                        old_texts[change.old_path] = old_text
+                    old_words[change.old_path] = names_in(change.old_path, old_text)
+                except CheckError:
+                    old_words[change.old_path] = set()
+        self.old_project = Project(old_words, uids, old_texts)
+
+    def _check_file_name(self, change: Change) -> list[Finding]:
+        is_renamed = not change.old_path or Path(change.old_path).name != Path(change.path).name
+        is_imported = (self.root / f"{change.path}.import").is_file()
+        if is_renamed and (Path(change.path).suffix in GODOT_FILE_SUFFIXES or is_imported):
+            return OFFICIAL_STYLE_GUIDE.check_file_name(change.path)
+        return []
+
+    def _check_script(self, change: Change) -> list[Finding]:
+        text = read_text(self.root, change.path)
+        found = check_script(change.path, read_script(change.path, text), self.project)
+        if change.old_path is None:
+            return found
+        old_text = self.repository.old_text(self.commit, change.old_path)
+        try:
+            old_found = check_script(change.old_path, Script(old_text), self.old_project)
+        except CheckError:
+            old_found = []
+        return keep_from_branch(found, old_found, compare(old_text, text))
+
+    def _check_scene(self, change: Change) -> list[Finding]:
+        text = read_text(self.root, change.path)
+        found = OFFICIAL_STYLE_GUIDE.check_scene(text)
+        if not found or change.old_path is None:
+            return found
+        old_text = self.repository.old_text(self.commit, change.old_path)
+        old_found = OFFICIAL_STYLE_GUIDE.check_scene(old_text)
+        return keep_from_branch(found, old_found, compare(old_text, text))
+
+
+# --- Confere as regras personalizadas nas mudanças da branch ---
+
+
+def check_custom_rules(repository: Repository, commit: str) -> list[Result]:
+    """Os resultados das mudanças feitas depois de `commit`."""
+    root = repository.root
+    changes = {change.path: change for change in repository.changes(commit)}
+    paths = repository.files()
+    texts = {path: read_text(root, path) for path in paths if _is_source(path)}
+    for path in changes:
+        if path.endswith(".gd") and not path.startswith(ADDONS):
+            read_script(path, texts[path])  # para com o erro se a mudança não puder ser lida
+
+    old_texts = {}
+    for path in repository.files_at(commit):
+        if _is_source(path):
+            is_same = path in texts and path not in changes
+            old_texts[path] = texts[path] if is_same else repository.old_text(commit, path)
+
+    uids = script_uids(root, paths)
+    found = check_texts(texts, uids)
+    old_found = check_texts(old_texts, uids)
+    results = []
+    for path in sorted(found):
+        if path.startswith(ADDONS):
+            continue
+        kept = found[path]
+        # Um arquivo que não mudou também entra: a branch pode ter tirado o último uso dele.
+        old_path = changes[path].old_path if path in changes else path
+        if old_path is not None:
+            old = old_found.get(old_path, [])
+            kept = keep_from_branch(kept, old, compare(old_texts[old_path], texts[path]))
+        results += [(path, finding) for finding in sorted(kept, key=lambda f: f.line)]
+    return results
+
+
+def check_texts(texts: dict[str, str], uids: dict[str, str]) -> dict[str, list[Finding]]:
+    """Todos os resultados de cada arquivo, sem olhar o que a branch mudou."""
+    return CUSTOM_RULES.check_project(Usage(texts, uids))
+
+
+def _is_source(path: str) -> bool:
+    """Arquivos que podem usar um nome do projeto."""
+    return path.endswith((".gd", ".cs", *SCENE_SUFFIXES))

@@ -1,0 +1,68 @@
+"""Testes das regras de ordem do guia: cabeçalho e membros da classe."""
+
+from __future__ import annotations
+
+import unittest
+
+from support import RuleTestCase, functions
+
+from findings import RECOMMENDED, REQUIRED
+
+
+class OrderTest(RuleTestCase):
+    BASE = {"base.gd": "class_name Base\nextends Node\n\n\n" + functions("_attack")}
+
+    def test_header(self):
+        self.assert_found("header-same-line", "class_name A extends Node\n", (1, RECOMMENDED))
+        self.assert_found("header-same-line", "class_name A\nextends Node\n")
+        self.assert_found("header-same-line", "class A extends Node:\n\tvar b\n")
+        late = "class_name A\nextends Node\n@static_unload\n"
+        self.assert_found("static-unload-order", late, (3, RECOMMENDED))
+        self.assert_found("static-unload-order", "@static_unload\nclass_name A\nextends Node\n")
+
+    def test_methods(self):
+        cases = [
+            # Nomes na ordem do arquivo, achados `order`, achados `order-list`.
+            (["_init", "_enter_tree", "_ready", "_process", "_physics_process", "_input"], [], []),
+            (["_ready", "_unhandled_input", "_physics_process", "run", "_go"], [], []),
+            (["+_static_init", "+make", "_init", "_ready"], [], []),
+            (["_ready", "_enter_tree"], [], [5]),
+            (["_enter_tree", "_init"], [5], []),
+            (["run", "_enter_tree"], [5], []),
+            (["_ready", "_draw", "_physics_process"], [], [9]),
+            (["_ready", "_unhandled_input", "_process"], [], [9]),
+            (["_ready", "_physics_process", "_process"], [], [9]),
+            (["_ready", "+make"], [], [5]),
+            (["run", "+make"], [], [5]),
+            (["_init", "+make", "_ready"], [5], []),
+            (["_go", "run"], [5], []),
+        ]
+        for names, required, recommended in cases:
+            code = functions(*names)
+            self.assert_found("order", code, *[(line, REQUIRED) for line in required])
+            self.assert_found("order-list", code, *[(line, RECOMMENDED) for line in recommended])
+
+    def test_public_before_private(self):
+        private_first = "@onready var _a = 1\n@onready var b = 2\n"
+        self.assert_found("public-first", private_first, (2, RECOMMENDED))
+        self.assert_found("public-first", "@onready var a = 1\n@onready var _b = 2\n")
+        self.assert_found("public-first", functions("+_a", "+b"), (5, RECOMMENDED))
+
+    def test_overridden_methods(self):
+        for parent in ("Base", '"res://base.gd"', '"base.gd"', '"uid://base"'):
+            header = f"extends {parent}\n\n\n"
+            first = header + functions("_attack", "run")
+            self.assert_found("order", first, others=self.BASE)
+            self.assert_found("order-list", first, others=self.BASE)
+            last = header + functions("run", "_attack")
+            self.assert_found("order-list", last, (8, RECOMMENDED), others=self.BASE)
+        stranger = "extends Node\n\n\n" + functions("_attack", "run")
+        self.assert_found("order", stranger, (8, REQUIRED), others=self.BASE)
+        middle = {**self.BASE, "middle.gd": "class_name Middle\nextends Base\n"}
+        grandchild = "extends Middle\n\n\n" + functions("_attack", "run")
+        self.assert_found("order", grandchild, others=middle)
+        self.assert_found("order", "class_name A\nextends A\n\n\n" + functions("run"))
+
+
+if __name__ == "__main__":
+    unittest.main()

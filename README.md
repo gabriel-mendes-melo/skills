@@ -41,11 +41,42 @@ Uma versão nova só chega quando o campo `version` do `.claude-plugin/plugin.js
 ## Manutenção
 
 - **Testar antes de publicar:** rode `claude --plugin-dir C:\caminho\para\skills` e use a skill normalmente.
-- **Publicar uma mudança:** aumente o `version` do `.claude-plugin/plugin.json`. Se a mudança for numa regra personalizada, registre-a no [HISTORY.md](skills/godot-style-review/custom-rules/HISTORY.md), com a versão.
+- **Publicar uma mudança:** aumente o `version` do `.claude-plugin/plugin.json`. Se a mudança for numa regra personalizada, registre-a no [HISTORY.md](skills/godot-style-review/references/HISTORY.md), com a versão.
 - **Mudar um script da `godot-style-review`:** rode `python -B -m unittest discover -s tests` na pasta da skill.
-- **Mudar uma regra personalizada:** as regras ficam no índice `RULES` do [script](skills/godot-style-review/custom-rules/custom_rules.py).
-- **Nova versão do style guide na `godot-style-review`:** siga o [UPDATING.md](skills/godot-style-review/official-style-guide/UPDATING.md).
+- **Nova versão do style guide na `godot-style-review`:** siga o [UPDATING.md](skills/godot-style-review/references/UPDATING.md).
+
+### Como o código da `godot-style-review` está organizado
+
+O código fica em [scripts/](skills/godot-style-review/scripts), e os documentos, em [references/](skills/godot-style-review/references). No código, cada parte só usa as que estão abaixo dela:
+
+| Parte | O que faz |
+| --- | --- |
+| `godot_style_review.py` | O comando: lê os parâmetros e chama o resto. Comece a ler por aqui. |
+| `report.py` | Monta a lista em markdown, com as linhas do guia, e aplica as respostas. |
+| `linter.py` | Roda as regras nas mudanças da branch. |
+| `rule_index.py` | O índice: uma linha para cada regra, com o método que a confere. O programa só confere as regras por ele. |
+| `rules/` | As regras, em `official_style_guide/` e `custom_rules/`. Um grupo não usa o outro. O que elas usam de apoio fica em `utils/`. |
+| `git.py` | Descobre o que a branch mudou. |
+| `project.py` | Lê os arquivos do projeto Godot. |
+| `parser.py` | Lê o GDScript: texto, tokens, instruções e declarações. |
+| `findings.py` | O que é uma regra, um resultado, um erro e uma lista de regras. Todos usam. |
+
+Nos dois grupos, há um arquivo por assunto, e o `linter.py` pede ao índice para conferir as mudanças da branch. Em todo arquivo de regras, cada regra é uma `Rule` no topo, e um método, em geral o `check()`, confere as regras do arquivo.
+
+No índice, uma linha é assim:
+
+```python
+Entry(True, numbers.OMITTED_ZERO, script=numbers.check),
+```
+
+O `script=` diz o que o método recebe, um arquivo `.gd`. Os outros são `scene=`, `file_name=` e `project=`.
+
+**Mudanças comuns:**
+
+- **Desligar uma regra:** troque o `True` dela por `False` no [rule_index.py](skills/godot-style-review/scripts/rule_index.py). Os testes continuam passando.
+- **Criar uma regra num arquivo que já existe:** crie a `Rule`, confira-a a partir do `check()` e ponha uma linha no índice.
+- **Criar um arquivo de regras:** copie o formato de um pequeno, como o [one_statement.py](skills/godot-style-review/scripts/rules/official_style_guide/one_statement.py), e ponha uma linha no índice para cada regra. Os testes acusam a regra que ficar fora dele.
 
 ## Licença
 
-[CC0 1.0](LICENSE): use como quiser, sem precisar dar crédito. O style guide na pasta `official-style-guide/` da skill é da documentação do Godot, sob CC BY 3.0. Veja o [ATTRIBUTION.md](skills/godot-style-review/official-style-guide/ATTRIBUTION.md).
+[CC0 1.0](LICENSE): use como quiser, sem precisar dar crédito. O style guide na pasta `references/` da skill é da documentação do Godot, sob CC BY 3.0. Veja o [ATTRIBUTION.md](skills/godot-style-review/references/ATTRIBUTION.md).

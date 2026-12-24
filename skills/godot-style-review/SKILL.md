@@ -11,7 +11,7 @@ argument-hint: "[--no-official-style-guide] [--custom-rules] [--max-problems <m�
    - Se a skill receber parâmetros, acrescente-os, sem mudar nada, a este comando e ao do passo 4.
 2. Se este comando ou o do passo 4 não rodar ou mostrar `erro:`, mostre o erro, diga como resolver e pare.
 3. Para cada item `a revisar`:
-   1. Se o item tiver a linha `guia:`, leia inteira, em `official-style-guide/4.8.rst`, desta skill, a seção da linha indicada nela.
+   1. Se o item tiver a linha `guia:`, leia inteira, em `references/4.8.rst`, desta skill, a seção da linha indicada nela.
    2. Leia inteiros o arquivo do item e os arquivos citados na linha `a revisar`.
    3. Responda à pergunta da linha `a revisar` com `sim` ou `não`. Se não der para saber pelos arquivos lidos nem pelo guia, responda `dúvida`.
 4. Na mesma pasta, rode `python "<pasta desta skill>/scripts/godot_style_review.py" --answers <número do item>=<resposta>`, com uma resposta para cada item, como em `--answers 1=sim 2=não 3=dúvida`.

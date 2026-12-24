@@ -1,81 +1,50 @@
-"""Regras para projetos Godot que não estão no style guide oficial.
-
-O índice `RULES`, logo abaixo, é a fonte delas. Quem as confere é o `godot_style_review.py`, com
-`--custom-rules`.
-"""
+"""Onde cada nome do projeto é declarado e usado."""
 
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
 
-from gdscript_diff import (
-    ADDONS,
+from parser import (
     ASSIGNMENTS,
-    CLASS_SPECIFIC_VIRTUALS,
-    ENGINE_VIRTUALS,
     OPENERS,
-    REQUIRED,
-    REVIEW,
     VALUE_ENDINGS,
     Declaration,
-    Finding,
-    Project,
-    Repository,
     Statement,
     Token,
     Variable,
-    compare,
-    keep_from_branch,
+    declared_variables,
     parameters,
     read_declarations,
     read_groups,
-    read_script,
-    read_text,
-    read_variable,
-    script_uids,
 )
-
-# Índice das regras. `True` confere, `False` não confere.
-RULES = {
-    # É código morto a variável ou constante que nunca é lida e a função que nunca é chamada.
-    # - Vale para o projeto inteiro: scripts, cenas e recursos.
-    # - Mudar o valor não é ler: em `score += 1`, `score` só é escrita.
-    # - Um nome em texto conta como uso, como em `call("foo")`.
-    # - Parâmetros, variáveis de laço e de `match`, sinais e enums ficam de fora.
-    # - Métodos do Godot e métodos que sobrescrevem os de uma classe mãe também ficam de fora.
-    # - Modelos de script (`script_templates`) não contam.
-    "dead-code": True,
-}
-SECTION = "Regras personalizadas"
+from project import Project
 
 SCENE_SUFFIXES = (".tscn", ".tres")
 # O que o Godot troca quando cria um script a partir de um modelo.
 TEMPLATE_RE = re.compile(r"\bextends[ \t]+_BASE_\b|^# meta-\w+:", re.M)
 RESOURCE_PREFIXES = ("res://", "uid://", "user://")
 
-
-# --------------------------------------------------------------------------------------------------
-# Onde cada nome é declarado e usado
-# --------------------------------------------------------------------------------------------------
+# Respostas possíveis para "este uso é deste membro?".
+YES, MAYBE, NO = "sim", "talvez", "não"
 
 
 @dataclass(eq=False)
-class ClassScope:
+class ProjectClass:
     """Uma classe do projeto: um arquivo .gd ou uma classe interna."""
 
     path: str
     name: str
     body: list[Statement]
     header: list[Statement]  # instruções onde pode estar o `extends`
-    outer: ClassScope | None
+    outer: ProjectClass | None
     members: list[Declaration] = field(default_factory=list)
-    parent: ClassScope | None = None
+    parent: ProjectClass | None = None
 
-    def extends(self, other: ClassScope) -> bool:
+    def extends(self, other: ProjectClass) -> bool:
         """Diz se esta classe é a outra ou herda dela."""
         seen: set[int] = set()
-        scope: ClassScope | None = self
+        scope: ProjectClass | None = self
         while scope is not None and id(scope) not in seen:
             if scope is other:
                 return True
@@ -83,8 +52,8 @@ class ClassScope:
             scope = scope.parent
         return False
 
-    def ancestors(self) -> list[ClassScope]:
-        found: list[ClassScope] = []
+    def ancestors(self) -> list[ProjectClass]:
+        found: list[ProjectClass] = []
         scope = self.parent
         while scope is not None and scope is not self and scope not in found:
             found.append(scope)
@@ -104,14 +73,10 @@ class Use:
     # Quem tem o nome: bare (sem nada antes), self, super, variable, type, unknown ou text.
     owner_kind: str
     owner: str = ""  # nome da variável ou do tipo antes do ponto
-    scope: ClassScope | None = None
+    scope: ProjectClass | None = None
     member: Declaration | None = None  # declaração da classe em que o uso está
     is_write: bool = False
     is_call: bool = False
-
-
-# Respostas possíveis para "este uso é deste membro?".
-YES, MAYBE, NO = "sim", "talvez", "não"
 
 
 class Usage:
@@ -126,19 +91,19 @@ class Usage:
         }
         scripts = {path: text for path, text in texts.items() if path.endswith(".gd")}
         self.project = Project({}, uids, scripts)
-        self.classes: list[ClassScope] = []
+        self.classes: list[ProjectClass] = []
         self.uses: dict[str, list[Use]] = {}
         self.loose_words: set[str] = set()  # nomes de arquivos que o script não sabe ler
         self.types: dict[str, dict[str, set[str]]] = {}  # caminho -> variável -> tipos
         self.locals: dict[str, list[Token]] = {}  # caminho -> variáveis locais nunca lidas
-        self._by_body: dict[int, ClassScope] = {}
+        self._by_body: dict[int, ProjectClass] = {}
         for path, text in texts.items():
             if path.endswith(SCENE_SUFFIXES):
                 self._read_scene(path, text)
             elif script := self.project.script(path):
                 self.types[path] = {}
                 self.locals[path] = []
-                self._read_class(ClassScope(path, "", script.root, script.root, None))
+                self._read_class(ProjectClass(path, "", script.root, script.root, None))
             else:
                 self.loose_words.update(re.findall(r"\w+", text))
         for scope in self.classes:
@@ -162,7 +127,7 @@ class Usage:
         path: str,
         line: int,
         value: str,
-        scope: ClassScope | None,
+        scope: ProjectClass | None,
         member: Declaration | None,
     ) -> None:
         if value.startswith(RESOURCE_PREFIXES):
@@ -175,7 +140,7 @@ class Usage:
     def _add(self, name: str, use: Use) -> None:
         self.uses.setdefault(name, []).append(use)
 
-    def _read_class(self, scope: ClassScope) -> None:
+    def _read_class(self, scope: ProjectClass) -> None:
         self.classes.append(scope)
         self._by_body[id(scope.body)] = scope
         declarations = {id(d.statement): d for d in read_declarations(scope.body)}
@@ -188,16 +153,17 @@ class Usage:
             if member is not None and member.kind == "class":
                 body = statement.children
                 name = member.name.text if member.name else ""
-                self._read_class(ClassScope(scope.path, name, body, [statement, *body[:1]], scope))
+                header = [statement, *body[:1]]
+                self._read_class(ProjectClass(scope.path, name, body, header, scope))
                 continue
-            for variable in declared_variables(statement):
+            for variable in self._variables(statement):
                 self._read_type(scope.path, variable)
             self._read_block(statement.children, scope, member, names)
 
     def _read_block(
         self,
         block: list[Statement],
-        scope: ClassScope,
+        scope: ProjectClass,
         member: Declaration | None,
         hidden: set[str],
     ) -> None:
@@ -205,7 +171,7 @@ class Usage:
         hidden = set(hidden)
         for i, statement in enumerate(block):
             self._read_uses(statement, scope, member, hidden)
-            for variable in declared_variables(statement):
+            for variable in self._variables(statement):
                 self._read_type(scope.path, variable)
             self._read_block(statement.children, scope, member, hidden | header_names(statement))
             name = local_name(statement)
@@ -215,6 +181,10 @@ class Usage:
                 if not any(reads(s, name.text) for s in rest):
                     self.locals[scope.path].append(name)
 
+    @staticmethod
+    def _variables(statement: Statement) -> list[Variable]:
+        return declared_variables(statement, read_groups(statement.tokens))
+
     def _read_type(self, path: str, variable: Variable) -> None:
         types = self.types[path].setdefault(variable.name.text, set())
         types.add(variable_type(variable))
@@ -222,7 +192,7 @@ class Usage:
     def _read_uses(
         self,
         statement: Statement,
-        scope: ClassScope,
+        scope: ProjectClass,
         member: Declaration | None,
         hidden: set[str],
     ) -> None:
@@ -251,7 +221,7 @@ class Usage:
 
     # Respostas
 
-    def places(self, scope: ClassScope, member: Declaration) -> tuple[bool, list[Use]]:
+    def places(self, scope: ProjectClass, member: Declaration) -> tuple[bool, list[Use]]:
         """Diz se o membro é usado e, se não há certeza, os lugares que podem ser dele."""
         name = member.name.text
         if name in self.loose_words:
@@ -270,7 +240,7 @@ class Usage:
             doubts.append(use)
         return False, doubts
 
-    def _belongs(self, use: Use, scope: ClassScope, member: Declaration) -> str:
+    def _belongs(self, use: Use, scope: ProjectClass, member: Declaration) -> str:
         name = member.name.text
         if use.is_call and member.kind != "func":
             return NO  # uma variável não pode ser chamada, nem quando guarda um `Callable`
@@ -309,7 +279,7 @@ class Usage:
         is_unique = all(c.extends(scope) or scope.extends(c) for c in others)
         return YES if is_unique else MAYBE
 
-    def _find_class(self, name: str, path: str) -> ClassScope | None:
+    def _find_class(self, name: str, path: str) -> ProjectClass | None:
         for scope in self.classes:
             if scope.path == path and scope.name == name:
                 return scope
@@ -318,34 +288,14 @@ class Usage:
         return self._by_body.get(id(script.root)) if script else None
 
 
-# --------------------------------------------------------------------------------------------------
-# Leitura das instruções
-# --------------------------------------------------------------------------------------------------
-
-
-def declared_variables(statement: Statement) -> list[Variable]:
-    """Variáveis, parâmetros e variáveis de laço que a instrução declara."""
-    tokens = statement.tokens
-    found = []
-    for i, token in enumerate(tokens[:-1]):
-        if token.kind != "name" or tokens[i + 1].kind != "name":
-            continue
-        if token.text in ("var", "const"):
-            in_pattern = i > 0 and tokens[i - 1].kind == "op" and tokens[i - 1].text != ")"
-            found.append(read_variable(tokens, i + 1, i + 2 if in_pattern else len(tokens)))
-        elif token.text == "for" and i == 0:
-            end = next((j for j, t in enumerate(tokens) if t.text == "in"), len(tokens))
-            found.append(read_variable(tokens, 1, end))
-    for group in read_groups(tokens):
-        if group.kind == "params":
-            found += parameters(group)
-    return found
+# --- O que uma instrução lê, escreve e declara, para saber onde cada nome é usado ---
 
 
 def header_names(statement: Statement) -> set[str]:
     """Nomes que a instrução cria para o próprio bloco, como parâmetros e variáveis de laço."""
     local = local_name(statement)
-    return {v.name.text for v in declared_variables(statement) if v.name is not local}
+    variables = declared_variables(statement, read_groups(statement.tokens))
+    return {v.name.text for v in variables if v.name is not local}
 
 
 def inline_lambda_names(statement: Statement) -> set[str]:
@@ -442,115 +392,3 @@ def has_setter(member: Declaration) -> bool:
         left.text == "set" and left.kind == "name" and right.text in ("=", "(")
         for left, right in inline
     )
-
-
-# --------------------------------------------------------------------------------------------------
-# Regras
-# --------------------------------------------------------------------------------------------------
-
-KINDS = {
-    "var": ("a variável", "lida"),
-    "const": ("a constante", "lida"),
-    "func": ("a função", "chamada"),
-}
-
-
-def check_dead_code(usage: Usage) -> dict[str, list[Finding]]:
-    """O código morto de cada arquivo do projeto."""
-    results: dict[str, list[Finding]] = {}
-
-    def add(path: str, line: int, what: str, action: str, question: str = "") -> None:
-        """Sem `question`, é certo que `what` é código morto."""
-        problem = f"{what} nunca é {action}"
-        finding = Finding(
-            line,
-            REVIEW if question else REQUIRED,
-            question or problem,
-            SECTION,
-            "dead-code",
-            solution=f"apague {what}",
-            problem=problem if question else "",
-        )
-        results.setdefault(path, []).append(finding)
-
-    for path, names in usage.locals.items():
-        for name in names:
-            add(path, name.line, f"a variável local `{name.text}`", "lida")
-    for scope in usage.classes:
-        for member in scope.members:
-            if member.kind not in KINDS or is_called_by_others(scope, member):
-                continue
-            is_used, doubts = usage.places(scope, member)
-            if is_used:
-                continue
-            name = member.name.text
-            kind, action = KINDS[member.kind]
-            what = f"{kind} `{name}`"
-            question = ""
-            if doubts:
-                lines = sorted({(use.path, use.line) for use in doubts})
-                places = ", ".join(f"`{path}:{line}`" for path, line in lines)
-                question = f"{what} é {action} em algum destes lugares: {places}?"
-            elif member.kind == "func" and name in CLASS_SPECIFIC_VIRTUALS:
-                question = f"`{name}` sobrescreve um método do Godot?"
-            add(scope.path, member.line, what, action, question)
-    return results
-
-
-def is_called_by_others(scope: ClassScope, member: Declaration) -> bool:
-    """Funções que o Godot, a classe mãe ou um addon de testes chama."""
-    if member.kind != "func":
-        return False
-    name = member.name.text
-    ancestors = scope.ancestors()
-    if name in ENGINE_VIRTUALS or any(ancestor.declares(name) for ancestor in ancestors):
-        return True
-    in_addon_test = any(ancestor.path.startswith(ADDONS) for ancestor in ancestors)
-    return name.startswith("test") and in_addon_test
-
-
-# --------------------------------------------------------------------------------------------------
-# Conferência do projeto
-# --------------------------------------------------------------------------------------------------
-
-
-def is_source(path: str) -> bool:
-    """Arquivos que podem usar um nome do projeto."""
-    return path.endswith((".gd", ".cs", *SCENE_SUFFIXES))
-
-
-def check_project(repository: Repository, commit: str) -> list[tuple[str, Finding]]:
-    """Os resultados das mudanças feitas depois de `commit`."""
-    root = repository.root
-    changes = {change.path: change for change in repository.changes(commit)}
-    paths = repository.files()
-    texts = {path: read_text(root, path) for path in paths if is_source(path)}
-    for path in changes:
-        if path.endswith(".gd") and not path.startswith(ADDONS):
-            read_script(path, texts[path])  # para com o erro se a mudança não puder ser lida
-
-    old_texts = {}
-    for path in repository.files_at(commit):
-        if is_source(path):
-            is_same = path in texts and path not in changes
-            old_texts[path] = texts[path] if is_same else repository.old_text(commit, path)
-
-    uids = script_uids(root, paths)
-    findings = check_rules(Usage(texts, uids))
-    old_findings = check_rules(Usage(old_texts, uids))
-    results = []
-    for path in sorted(findings):
-        if path.startswith(ADDONS):
-            continue
-        kept = findings[path]
-        # Um arquivo que não mudou também entra: a branch pode ter tirado o último uso dele.
-        old_path = changes[path].old_path if path in changes else path
-        if old_path is not None:
-            old = old_findings.get(old_path, [])
-            kept = keep_from_branch(kept, old, compare(old_texts[old_path], texts[path]))
-        results += [(path, finding) for finding in sorted(kept, key=lambda f: f.line)]
-    return results
-
-
-def check_rules(usage: Usage) -> dict[str, list[Finding]]:
-    return check_dead_code(usage) if RULES["dead-code"] else {}

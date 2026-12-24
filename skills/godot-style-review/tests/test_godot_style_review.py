@@ -1,56 +1,31 @@
-"""Testes do godot_style_review.py."""
+"""Testes do comando inteiro, o godot_style_review.py."""
 
 from __future__ import annotations
 
 import re
 import subprocess
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 from urllib.parse import quote, unquote
 
-sys.dont_write_bytecode = True
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+from support import SCRIPTS_PATH, GitTestCase, functions
 
-import godot_style_review as checker
-
-# Os testes conferem todas as regras, mesmo as que estiverem desligadas no índice.
-ALL_RULES_ON = dict.fromkeys(checker.official_style_guide.RULES, True)
+from report import MAX_QUESTIONS
+from rules.official_style_guide.inferred_types import AMBIGUOUS_TYPE
 
 
-def functions(*names: str) -> str:
-    """Um arquivo com estas funções, cada uma em 2 linhas. O `+` marca uma função estática."""
-    blocks = [
-        f"{'static ' if name[0] == '+' else ''}func {name.lstrip('+')}():\n\tfoo()\n"
-        for name in names
-    ]
-    return "\n\n".join(blocks)
-
-
-class BranchTest(unittest.TestCase):
+class BranchTest(GitTestCase):
     """O script inteiro, num repositório git de verdade."""
 
     def setUp(self):
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        self.root = Path(folder.name)
-        self.git("init", "-q")
-        self.git("config", "core.autocrlf", "false")
-        self.write("project.godot", "config_version=5\n")
+        super().setUp()
         self.write("old.gd", "extends Node\n\nvar _a := 0\n")
-        self.git("add", ".")
-        self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base")
-
-    def git(self, *arguments: str) -> None:
-        subprocess.run(["git", "-C", str(self.root), *arguments], check=True, capture_output=True)
-
-    def write(self, path: str, text: str) -> None:
-        (self.root / path).write_bytes(text.encode("utf-8"))
+        self.commit()
 
     def run_script(
         self,
-        rules: dict[str, bool] | None = None,
+        disabled_rules: tuple[str, ...] = (),
         folder: Path | None = None,
         before: str = "pass",
         arguments: tuple[str, ...] = (),
@@ -58,12 +33,18 @@ class BranchTest(unittest.TestCase):
         code = (
             "import sys; sys.path.insert(0, sys.argv.pop(1)); "
             "import godot_style_review as checker; "
-            f"checker.official_style_guide.RULES.update({rules or ALL_RULES_ON}); {before}; "
-            "sys.exit(checker.main())"
+            "from rule_index import CUSTOM_RULES, OFFICIAL_STYLE_GUIDE; "
+            f"[setattr(entry, 'enabled', entry.rule.id not in {disabled_rules}) "
+            "for entry in (*OFFICIAL_STYLE_GUIDE.entries, *CUSTOM_RULES.entries)]; "
+            f"{before}; sys.exit(checker.main())"
         )
-        scripts = str(Path(checker.__file__).parent)
-        command = [sys.executable, "-B", "-c", code, scripts, "--base", "HEAD", *arguments]
-        return subprocess.run(command, cwd=folder or self.root, capture_output=True, encoding="utf-8")
+        command = [sys.executable, "-B", "-c", code, str(SCRIPTS_PATH), "--base", "HEAD"]
+        return subprocess.run(
+            [*command, *arguments],
+            cwd=folder or self.root,
+            capture_output=True,
+            encoding="utf-8",
+        )
 
     def test_ignores_code_from_before_the_branch(self):
         self.write("old.gd", "extends Node\n\nvar _a := 0\nvar _b: int\n")
@@ -90,7 +71,7 @@ class BranchTest(unittest.TestCase):
         name, line = re.search(r"   - guia: (.*):(\d+)\n", output).groups()
         self.assertEqual(path.name, name)
         quoted = path.read_text(encoding="utf-8").split("\n")[int(line) - 1]
-        self.assertIn(checker.official_style_guide.GUIDE_QUOTES["ambiguous-type"], quoted)
+        self.assertIn(AMBIGUOUS_TYPE.quote, quoted)
 
     def test_links_escape_the_path(self):
         self.write("My File (1).tscn", '[node name="A" type="Node"]\n')
@@ -189,7 +170,7 @@ class BranchTest(unittest.TestCase):
 
     def test_warns_above_the_default_limit(self):
         self.write("new.gd", "extends Node\n")
-        default = checker.MAX_QUESTIONS
+        default = MAX_QUESTIONS
         for limit, warns in ((default, False), (default + 1, True)):
             with self.subTest(limit=limit):
                 output = self.run_script(arguments=("--max-questions", str(limit))).stdout
@@ -207,8 +188,7 @@ class BranchTest(unittest.TestCase):
         self.write("BadName.gd", "extends Node\n")
         self.write("level.tscn", '[node name="my_node" type="Node"]\n')
         self.assertIn("2 obrigatório", self.run_script().stdout)
-        disabled = {**ALL_RULES_ON, "file-name": False, "node-name": False}
-        result = self.run_script(disabled)
+        result = self.run_script(disabled_rules=("file-name", "node-name"))
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertIn("0 obrigatório", result.stdout)
 

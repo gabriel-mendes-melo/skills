@@ -1,0 +1,81 @@
+"""Código morto: a variável ou constante que nunca é lida e a função que nunca é chamada.
+
+- Vale para o projeto inteiro: scripts, cenas e recursos.
+- Mudar o valor não é ler: em `score += 1`, `score` só é escrita.
+- Um nome em texto conta como uso, como em `call("foo")`.
+- Parâmetros, variáveis de laço e de `match`, sinais e enums ficam de fora.
+- Métodos do Godot e métodos que sobrescrevem os de uma classe mãe também ficam de fora.
+- Modelos de script (`script_templates`) não contam.
+"""
+
+from __future__ import annotations
+
+from findings import Findings, Rule
+from parser import Declaration
+from project import ADDONS
+from rules.utils.engine_methods import CLASS_SPECIFIC_VIRTUALS, ENGINE_VIRTUALS
+from rules.utils.name_usage import ProjectClass, Usage, Use
+
+DEAD_CODE = Rule("dead-code", "Regras personalizadas")
+
+# Como chamar cada tipo de membro e o que precisa acontecer com ele para não ser código morto.
+KINDS = {
+    "var": ("a variável", "lida"),
+    "const": ("a constante", "lida"),
+    "func": ("a função", "chamada"),
+}
+
+
+def check(usage: Usage, findings: dict[str, Findings]) -> None:
+    for path, names in usage.locals.items():
+        for name in names:
+            what = f"a variável local `{name.text}`"
+            _add_dead(findings[path], name.line, what, "lida")
+    for scope in usage.classes:
+        for member in scope.members:
+            if member.kind in KINDS and not _is_called_by_others(scope, member):
+                _check_member(usage, scope, member, findings[scope.path])
+
+
+def _check_member(
+    usage: Usage, scope: ProjectClass, member: Declaration, findings: Findings
+) -> None:
+    is_used, doubts = usage.places(scope, member)
+    if is_used:
+        return
+    name = member.name.text
+    kind, action = KINDS[member.kind]
+    what = f"{kind} `{name}`"
+    if doubts:
+        question = f"{what} é {action} em algum destes lugares: {_places(doubts)}?"
+        _ask_if_dead(findings, member.line, what, action, question)
+    elif member.kind == "func" and name in CLASS_SPECIFIC_VIRTUALS:
+        question = f"`{name}` sobrescreve um método do Godot?"
+        _ask_if_dead(findings, member.line, what, action, question)
+    else:
+        _add_dead(findings, member.line, what, action)
+
+
+def _add_dead(findings: Findings, line: int, what: str, action: str) -> None:
+    findings.required(DEAD_CODE, line, f"{what} nunca é {action}", f"apague {what}")
+
+
+def _ask_if_dead(findings: Findings, line: int, what: str, action: str, question: str) -> None:
+    findings.review(DEAD_CODE, line, question, f"{what} nunca é {action}", f"apague {what}")
+
+
+def _places(uses: list[Use]) -> str:
+    lines = sorted({(use.path, use.line) for use in uses})
+    return ", ".join(f"`{path}:{line}`" for path, line in lines)
+
+
+def _is_called_by_others(scope: ProjectClass, member: Declaration) -> bool:
+    """Funções que o Godot, a classe mãe ou um addon de testes chama."""
+    if member.kind != "func":
+        return False
+    name = member.name.text
+    ancestors = scope.ancestors()
+    if name in ENGINE_VIRTUALS or any(ancestor.declares(name) for ancestor in ancestors):
+        return True
+    in_addon_test = any(ancestor.path.startswith(ADDONS) for ancestor in ancestors)
+    return name.startswith("test") and in_addon_test
