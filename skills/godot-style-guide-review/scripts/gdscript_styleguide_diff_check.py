@@ -13,9 +13,9 @@ Resultados:
     recomendado  não segue uma sugestão do guia
     a revisar    a regra não se resolve só pelos símbolos do código
 
-Cada resultado traz o lugar no código, o problema com `[seção do guia: nome da regra]` e a linha do
-guia que dá a regra ou o exemplo. Para desligar uma regra, troque o `True` dela por `False` no
-índice `RULES`, logo abaixo.
+O caminho do guia aparece uma vez, antes dos resultados. Cada resultado traz o lugar no código, o
+problema com `[seção do guia: nome da regra]` e a linha do guia que dá a regra ou o exemplo. Para
+desligar uma regra, troque o `True` dela por `False` no índice `RULES`, logo abaixo.
 
 Código de saída: 0 sem nenhum obrigatório, 1 com algum obrigatório, 2 quando o script falha.
 """
@@ -2835,7 +2835,7 @@ def guide_links() -> dict[str, str]:
         number = next((i for i, line in enumerate(lines, 1) if quote in line), None)
         if number is None:
             raise CheckError(f"não encontrei no guia o trecho `{quote}`")
-        links[quote] = f"{GUIDE_PATH}:{number}"
+        links[quote] = f"{GUIDE_PATH.name}:{number}"
     return links
 
 
@@ -2849,6 +2849,8 @@ def report(root: Path, results: list[tuple[str, Finding]]) -> None:
     links = guide_links()
     printed = set()
     counts = {REQUIRED: 0, RECOMMENDED: 0, REVIEW: 0}
+    if results:
+        print(f"guia: {GUIDE_PATH}\n")
     for path, finding in results:
         # O caminho parte da pasta atual para o terminal conseguir abrir o link.
         file = Path(os.path.relpath(root / path)).as_posix()

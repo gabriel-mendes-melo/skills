@@ -405,6 +405,7 @@ class BranchTest(unittest.TestCase):
         result = self.run_script()
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertNotIn("old.gd:3", result.stdout)
+        self.assertNotIn("guia:", result.stdout)
 
     def test_reports_code_from_the_branch(self):
         self.write("new.gd", "extends Node\n\nvar _a := 0\n")
@@ -414,13 +415,16 @@ class BranchTest(unittest.TestCase):
         self.assertIn("[Inferred types: ambiguous-type]", result.stdout)
 
     def test_links_open_the_code_and_the_guide(self):
-        self.write("new.gd", "extends Node\n\nvar _a := 0\n")
+        self.write("new.gd", "extends Node\n\nvar _a := 0\nvar _b := 0\n")
         folder = self.root / "scenes"
         folder.mkdir()
         output = self.run_script(folder=folder).stdout
         self.assertIn("../new.gd:3\n", output)
-        path, line = re.search(r"guia: (.*):(\d+)\n", output).groups()
-        quoted = Path(path).read_text(encoding="utf-8").split("\n")[int(line) - 1]
+        path = Path(re.match(r"guia: (.*)\n\n", output).group(1))
+        self.assertEqual(1, output.count(str(path)))
+        name, line = re.search(r"  guia: (.*):(\d+)\n", output).groups()
+        self.assertEqual(path.name, name)
+        quoted = path.read_text(encoding="utf-8").split("\n")[int(line) - 1]
         self.assertIn(checker.GUIDE_QUOTES["ambiguous-type"], quoted)
 
     def test_reports_wrong_encoding(self):
