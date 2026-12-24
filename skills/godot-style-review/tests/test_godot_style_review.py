@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import sys
+import tempfile
+import time
 import unittest
 from pathlib import Path
 from urllib.parse import quote, unquote
@@ -20,6 +23,9 @@ class BranchTest(GitTestCase):
 
     def setUp(self):
         super().setUp()
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.temp = Path(temp.name)  # a pasta temporária do sistema, para o script
         self.write("old.gd", "extends Node\n\nvar _a := 0\n")
         self.commit()
 
@@ -44,6 +50,7 @@ class BranchTest(GitTestCase):
             cwd=folder or self.root,
             capture_output=True,
             encoding="utf-8",
+            env={**os.environ, **dict.fromkeys(("TMPDIR", "TEMP", "TMP"), str(self.temp))},
         )
 
     def start_review(self, *arguments: str) -> tuple[str, str]:
@@ -51,14 +58,16 @@ class BranchTest(GitTestCase):
         result = self.run_script(arguments=("--reviews", *arguments))
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         output, path = re.fullmatch(r"(.*)\nrevisão: (.+)\n", result.stdout, re.S).groups()
-        self.addCleanup(Path(path).unlink, missing_ok=True)
         return output, path
 
     def final_list(self, *answers: str) -> str:
+        return self.final_path(*answers).read_text(encoding="utf-8")
+
+    def final_path(self, *answers: str) -> Path:
         result = self.run_script(arguments=("--answers", *answers))
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         path = re.fullmatch(r"lista final: \[.+\]\((.+)\)\n", result.stdout).group(1)
-        return Path(unquote(path)).read_text(encoding="utf-8")
+        return Path(unquote(path))
 
     def test_ignores_code_from_before_the_branch(self):
         self.write("old.gd", "extends Node\n\nvar _a := 0\nvar _b: int\n")
@@ -159,23 +168,37 @@ class BranchTest(GitTestCase):
         self.assertIn("obrigatório: o sinal `door_open` não está no passado", final)
         self.assertNotIn("`opened`", final)
 
-    def test_keeps_only_the_last_review_of_each_project(self):
-        self.write("a.gd", "extends Node\n\nsignal b\n")
+    def test_reviews_at_the_same_time_do_not_mix(self):
+        self.write("a.gd", "extends Node\n\nsignal door_open\n")
         _, first = self.start_review()
-        self.assertTrue(Path(first).exists())
-        _, last = self.start_review()
-        self.assertFalse(Path(first).exists())
-        self.final_list(last, "1=sim")
-        self.assertTrue(Path(last).exists())
+        self.write("a.gd", "extends Node\n\nsignal level_start\n")
+        _, second = self.start_review()
+        # As duas listas ficam prontas antes de alguém ler a primeira.
+        first_final = self.final_path(first, "1=não")
+        second_final = self.final_path(second, "1=não")
+        self.assertIn("`door_open`", first_final.read_text(encoding="utf-8"))
+        self.assertIn("`level_start`", second_final.read_text(encoding="utf-8"))
 
-        other = self.root / "other"
-        other.mkdir()
-        self.write("other/project.godot", "config_version=5\n")
-        result = self.run_script(folder=other, arguments=("--reviews",))
-        other_path = Path(re.search(r"^revisão: (.+)$", result.stdout, re.M).group(1))
-        self.addCleanup(other_path.unlink, missing_ok=True)
-        self.assertTrue(other_path.exists())
-        self.assertTrue(Path(last).exists())
+    def test_deletes_the_review_only_after_the_final_list(self):
+        self.write("a.gd", "extends Node\n\nsignal b\n")
+        _, path = self.start_review()
+        self.assertEqual(2, self.run_script(arguments=("--answers", path)).returncode)
+        self.assertTrue(Path(path).exists())
+        self.final_path(path, "1=sim")
+        self.assertFalse(Path(path).exists())
+
+    def test_deletes_files_older_than_one_day(self):
+        now = time.time()
+        for name, hours in (("old.json", 25), ("old.md", 25), ("new.json", 23), ("new.md", 23)):
+            path = self.temp / f"godot-style-review-{name}"
+            path.touch()
+            os.utime(path, (now, now - hours * 3600))
+        other = self.temp / "other.json"
+        other.touch()
+        os.utime(other, (0, 0))
+        _, review = self.start_review()
+        expected = {"godot-style-review-new.json", "godot-style-review-new.md", "other.json"}
+        self.assertEqual(expected | {Path(review).name}, {x.name for x in self.temp.iterdir()})
 
     def test_final_list_without_answers_is_the_full_list(self):
         self.write("a.gd", "extends Node\n\nvar _a := 0\n\n\n" + functions("_b"))

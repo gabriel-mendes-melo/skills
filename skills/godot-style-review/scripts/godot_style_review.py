@@ -54,6 +54,9 @@ O `--answers` não confere nada de novo: o código e os parâmetros que valem s�
 Nele, "sim" tira o item da lista, "não" o troca por `obrigatório` e "dúvida" o mantém. A
 lista final fica num arquivo da pasta temporária do sistema, e a saída mostra o caminho dele.
 
+Cada execução tem os seus arquivos, com um id próprio, e várias podem rodar ao mesmo tempo no mesmo
+projeto. O `--answers` apaga o arquivo da revisão, e o `--reviews`, o que sobrou há mais de 1 dia.
+
 Código de saída com `--reviews` ou `--answers`: 0, ou 2 quando o script falha.
 Nos outros casos: 0 sem nenhum obrigatório, 1 com algum obrigatório, 2 quando o script falha.
 """
@@ -66,7 +69,6 @@ if sys.version_info < (3, 11):
     sys.exit("erro: este script precisa do Python 3.11 ou mais novo")
 
 import argparse
-import tempfile
 import traceback
 from pathlib import Path
 
@@ -79,7 +81,7 @@ from linter import check_custom_rules, check_official_style_guide
 from project import find_project_root
 from report import MAX_PROBLEMS, MAX_QUESTIONS, Report, markdown_link, version_warning
 from rule_index import CUSTOM_RULES, OFFICIAL_STYLE_GUIDE, disable_rules
-from saved_review import SavedReview, load_review, save_review
+from saved_review import SavedReview, finish_review, load_review, save_review
 
 
 def main() -> int:
@@ -170,7 +172,7 @@ def answer_review(path: str, *answers: str) -> int:
     disable_rules(arguments.disable_rules)
     report = make_report(review.root, review.results, arguments)
     report.answer(list(answers))
-    final_path = save_final_list(review.root, review.warning + report.full())
+    final_path = finish_review(path, review.warning + report.full())
     print(f"lista final: {markdown_link(final_path.name, final_path.as_posix())}")
     return 0
 
@@ -209,15 +211,6 @@ def check_branch(repository: Repository, arguments: argparse.Namespace) -> list[
     if arguments.custom_rules:
         results += check_custom_rules(repository, commit)
     return results
-
-
-def save_final_list(root: Path, text: str) -> Path:
-    path = Path(tempfile.gettempdir()) / f"godot-style-review-{root.name}.md"
-    try:
-        path.write_text(text, encoding="utf-8", newline="\n")
-    except OSError as error:
-        raise CheckError(f"não consegui gravar {path}: {error.strerror}") from None
-    return path
 
 
 if __name__ == "__main__":

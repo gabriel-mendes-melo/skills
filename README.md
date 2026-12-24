@@ -61,7 +61,7 @@ O código fica em [scripts/](skills/godot-style-review/scripts), e os documentos
 | --- | --- |
 | `godot_style_review.py` | O comando: lê os parâmetros e chama o resto. Comece a ler por aqui. |
 | `report.py` | Monta a lista em markdown, com as linhas do guia, e aplica as respostas. |
-| `saved_review.py` | Guarda o resultado do `--reviews` num arquivo e o lê no `--answers`, que assim não confere tudo de novo. |
+| `saved_review.py` | Guarda o resultado do `--reviews` num arquivo e o lê no `--answers`, que assim não confere tudo de novo. Cada execução tem os seus arquivos. |
 | `linter.py` | Roda as regras nas mudanças da branch. |
 | `rule_index.py` | O índice: uma linha para cada regra, com o método que a confere. O programa só confere as regras por ele. |
 | `rules/` | As regras, em `official_style_guide/` e `custom_rules/`. Um grupo não usa o outro. O que elas usam de apoio fica em `utils/`. |
