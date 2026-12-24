@@ -427,6 +427,14 @@ class BranchTest(unittest.TestCase):
         quoted = path.read_text(encoding="utf-8").split("\n")[int(line) - 1]
         self.assertIn(checker.GUIDE_QUOTES["ambiguous-type"], quoted)
 
+    def test_numbers_the_results(self):
+        self.write("new.gd", "extends Node\n\nvar _a := 0\nvar _b := 0\n")
+        output = self.run_script().stdout
+        numbers = re.findall(r"^(\d+)\. new\.gd:\d+\n  \S", output, re.M)
+        self.assertEqual([str(i) for i in range(1, len(numbers) + 1)], numbers)
+        self.assertEqual(output.count("  guia: "), len(numbers))
+        self.assertGreater(len(numbers), 1)
+
     def test_reports_wrong_encoding(self):
         self.write("new.gd", "\ufeffextends Node\n")
         (self.root / "latin.gd").write_bytes(b"extends Node\n# ol\xe1 mundo\n")

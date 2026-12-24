@@ -13,9 +13,9 @@ Resultados:
     recomendado  não segue uma sugestão do guia
     a revisar    a regra não se resolve só pelos símbolos do código
 
-O caminho do guia aparece uma vez, antes dos resultados. Cada resultado traz o lugar no código, o
-problema com `[seção do guia: nome da regra]` e a linha do guia que dá a regra ou o exemplo. Para
-desligar uma regra, troque o `True` dela por `False` no índice `RULES`, logo abaixo.
+O caminho do guia aparece uma vez, antes dos resultados. Cada resultado traz um número, o lugar no
+código, o problema com `[seção do guia: nome da regra]` e a linha do guia que dá a regra ou o
+exemplo. Para desligar uma regra, troque o `True` dela por `False` no índice `RULES`, logo abaixo.
 
 Código de saída: 0 sem nenhum obrigatório, 1 com algum obrigatório, 2 quando o script falha.
 """
@@ -2863,7 +2863,7 @@ def report(root: Path, results: list[tuple[str, Finding]]) -> None:
         if text not in printed:
             printed.add(text)
             counts[finding.level] += 1
-            print(text)
+            print(f"{len(printed)}. {text}")
     print(", ".join(f"{count} {level}" for level, count in counts.items()))
 
 
