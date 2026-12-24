@@ -51,7 +51,7 @@ class BranchTest(GitTestCase):
         result = self.run_script(arguments=("--reviews", *arguments))
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         output, path = re.fullmatch(r"(.*)\nrevisão: (.+)\n", result.stdout, re.S).groups()
-        self.addCleanup(Path(path).unlink)
+        self.addCleanup(Path(path).unlink, missing_ok=True)
         return output, path
 
     def final_list(self, *answers: str) -> str:
@@ -158,6 +158,24 @@ class BranchTest(GitTestCase):
         final = self.final_list(path, "1=sim", "2=não")
         self.assertIn("obrigatório: o sinal `door_open` não está no passado", final)
         self.assertNotIn("`opened`", final)
+
+    def test_keeps_only_the_last_review_of_each_project(self):
+        self.write("a.gd", "extends Node\n\nsignal b\n")
+        _, first = self.start_review()
+        self.assertTrue(Path(first).exists())
+        _, last = self.start_review()
+        self.assertFalse(Path(first).exists())
+        self.final_list(last, "1=sim")
+        self.assertTrue(Path(last).exists())
+
+        other = self.root / "other"
+        other.mkdir()
+        self.write("other/project.godot", "config_version=5\n")
+        result = self.run_script(folder=other, arguments=("--reviews",))
+        other_path = Path(re.search(r"^revisão: (.+)$", result.stdout, re.M).group(1))
+        self.addCleanup(other_path.unlink, missing_ok=True)
+        self.assertTrue(other_path.exists())
+        self.assertTrue(Path(last).exists())
 
     def test_final_list_without_answers_is_the_full_list(self):
         self.write("a.gd", "extends Node\n\nvar _a := 0\n\n\n" + functions("_b"))
