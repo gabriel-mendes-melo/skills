@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from findings import Findings, Rule
 from parser import Declaration
-from rules.utils.engine_methods import CLASS_SPECIFIC_VIRTUALS, ENGINE_VIRTUALS
+from rules.utils.engine_methods import is_engine_method
 from rules.utils.source_file import ClassScope, SourceFile
 
 PROPERTIES_SECTION = "Signals and properties"
@@ -58,7 +58,7 @@ def check(file: SourceFile, findings: Findings) -> None:
         _check_public_first(scope, findings)
 
 
-def _group_of(member: Declaration, inherited: set[str]) -> str:
+def _group_of(member: Declaration, scope: ClassScope) -> str:
     """O grupo do membro, uma das chaves de `GROUPS`."""
     if member.kind == "var":
         if member.is_export:
@@ -70,9 +70,9 @@ def _group_of(member: Declaration, inherited: set[str]) -> str:
         name = member.name.text
         if name in ("_init", "_ready"):
             return name.lstrip("_")
-        if name in ENGINE_VIRTUALS:
+        if is_engine_method(name, scope.engine_class):
             return "virtual"
-        if name in inherited:
+        if name in scope.inherited:
             return "overridden_func"
         return "private_func" if name.startswith("_") else "public_func"
     return member.kind
@@ -90,7 +90,7 @@ def _check_public_first(scope: ClassScope, findings: Findings) -> None:
         if member.is_static:
             group = f"static {member.kind}"
         else:
-            group = _group_of(member, scope.inherited)
+            group = _group_of(member, scope)
             if group not in ("export", "onready", "overridden_func"):
                 continue
         if name.startswith("_"):
@@ -115,8 +115,8 @@ class _OrderChecker:
     """Percorre os membros de uma classe e lembra o que já passou."""
 
     def __init__(self, scope: ClassScope, findings: Findings):
+        self.scope = scope
         self.members = scope.members
-        self.inherited = scope.inherited
         self.findings = findings
         self.latest: _Position | None = None
         self.first_class = ""
@@ -184,7 +184,8 @@ class _OrderChecker:
 
     def _check_method(self, member: Declaration, name: str) -> None:
         self.first_instance_method = self.first_instance_method or name
-        if name in CLASS_SPECIFIC_VIRTUALS and name not in self.inherited:
+        is_unclear = is_engine_method(name, self.scope.engine_class) is None
+        if is_unclear and name not in self.scope.inherited:
             self._ask_if_from_engine(member, name)
         elif name == "_enter_tree":
             self._check_enter_tree(member)
@@ -234,14 +235,14 @@ class _OrderChecker:
                 message = "`_init` vem depois de `_enter_tree`"
                 solution = "mova `_init` para antes de `_enter_tree`"
                 self.findings.required(METHOD_ORDER, member.line, message, solution)
-        elif _group_of(member, self.inherited) == "virtual":
+        elif _group_of(member, self.scope) == "virtual":
             self.other_virtuals.append(name)
         if name == "_physics_process":
             self.has_physics_process = True
 
     def _check_position(self, member: Declaration, name: str) -> None:
         """Compara o grupo do membro com o que está mais adiante na ordem até agora."""
-        group = _group_of(member, self.inherited)
+        group = _group_of(member, self.scope)
         rank, label = GROUPS[group]
         latest = self.latest
         rule = PROPERTY_ORDER if rank < GROUPS["init"][0] else METHOD_ORDER

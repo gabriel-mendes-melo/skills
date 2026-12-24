@@ -31,6 +31,7 @@ class ClassScope:
     members: list[Declaration]
     owner: Declaration | None  # declaração da classe interna; None na classe do arquivo
     inherited: set[str]  # métodos que a classe herda de outros scripts do projeto
+    engine_class: str | None  # a do Godot que ela estende; None quando não dá para saber
 
     @property
     def functions(self) -> list[Declaration]:
@@ -104,7 +105,10 @@ class SourceFile:
     def _class_scopes(
         self, members: list[Declaration], owner: Declaration | None
     ) -> Iterator[ClassScope]:
-        yield ClassScope(members, owner, self.project.inherited_methods(self.path, owner))
+        body = owner.statement.children if owner else self.script.root
+        header = [owner.statement, *body[:1]] if owner else body
+        inherited = self.project.inherited_methods(self.path, owner)
+        yield ClassScope(members, owner, inherited, self.project.engine_class(self.path, header))
         for member in members:
             if member.kind == "class":
                 yield from self._class_scopes(read_declarations(member.statement.children), member)

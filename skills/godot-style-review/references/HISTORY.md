@@ -2,6 +2,9 @@
 
 Cada regra é um arquivo da pasta [rules/custom_rules](../scripts/rules/custom_rules). Cada mudança numa regra ganha uma entrada aqui.
 
+### 24-12-2026 — A `dead-code` reconhece os métodos do Godot (1.5.0)
+Para um método como `_pressed`, a regra perguntava se ele era do Godot. Agora ela consulta uma tabela das classes do Godot e só pergunta quando não dá para saber de que classe o código vem.
+
 ### 24-12-2026 — As regras passam para a godot-style-review (1.4.0)
 As regras tinham uma skill própria, que deixou de existir. Agora são conferidas pela `godot-style-review`, com `--custom-rules`. A `dead-code` acusa os mesmos casos, mas as perguntas são de sim ou não, e todo resultado traz uma solução.
 

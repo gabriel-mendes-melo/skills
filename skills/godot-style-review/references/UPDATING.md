@@ -10,6 +10,6 @@ A skill usa uma versão só do guia. Quando sair a de um Godot novo:
    - o que não se resolve só pelo código é "a revisar" (`findings.review`);
    - um exemplo correto que contraria uma regra vira exceção dela;
    - toda `Rule` leva o trecho do guia que a dá e ganha uma linha no índice, o [rule_index.py](../scripts/rule_index.py). Os testes acusam os trechos que mudaram.
-4. No [engine_methods.py](../scripts/rules/utils/engine_methods.py), refaça as listas `ENGINE_VIRTUALS` e `CLASS_SPECIFIC_VIRTUALS`. O comando `godot --dump-extension-api` gera um JSON em que esses métodos têm `"is_virtual": true`. Os de `Object` e os da linguagem, como `_init` e `_get`, confira na documentação.
+4. Gere o `extension_api.json` com `godot --dump-extension-api` e rode `python tools/update_engine_api.py extension_api.json`, na pasta da skill, para refazer a tabela das classes do Godot. Depois, no [engine_methods.py](../scripts/rules/utils/engine_methods.py), refaça as listas `ENGINE_VIRTUALS` e `CLASS_SPECIFIC_VIRTUALS`. No JSON, esses métodos têm `"is_virtual": true`. Os de `Object` e os da linguagem, como `_init` e `_get`, confira na documentação.
 5. Rode `python -B -m unittest discover -s tests`, na pasta da skill. Os testes também conferem o script contra os exemplos do guia novo.
 6. Apague a cópia antiga.

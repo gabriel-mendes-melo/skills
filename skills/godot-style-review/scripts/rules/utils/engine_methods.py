@@ -1,4 +1,11 @@
-"""Métodos que o Godot chama. O UPDATING.md do guia diz como refazer estas listas."""
+"""Métodos que o Godot chama. O UPDATING.md do guia diz como refazer estas listas e a tabela."""
+
+import functools
+import json
+from pathlib import Path
+
+# Cada classe do Godot 4.8, com a classe mãe e os métodos virtuais que ela mesma declara.
+API_PATH = Path(__file__).resolve().parent / "engine_api.json"
 
 # Métodos virtuais do Godot 4.8 que qualquer nó ou objeto pode sobrescrever.
 ENGINE_VIRTUALS = set(
@@ -16,8 +23,8 @@ ENGINE_VIRTUALS = set(
     """.split()
 )
 
-# Métodos virtuais de classes específicas do Godot 4.8. Num script que não estende essas classes,
-# o mesmo nome pode ser só um método privado.
+# Métodos virtuais de classes específicas do Godot 4.8. Só servem para quando o script não sabe que
+# classe o código estende: aí, o mesmo nome pode ser só um método privado.
 CLASS_SPECIFIC_VIRTUALS = set(
     """
     _activate_feed _add_frame _allow_amends _apply_changes _backspace _begin_customize_resources
@@ -95,3 +102,31 @@ CLASS_SPECIFIC_VIRTUALS = set(
     _validate_bone_names _value_changed _write_begin _write_end _write_frame
     """.split()
 )
+
+
+def is_engine_method(name: str, engine_class: str | None) -> bool | None:
+    """Diz se o Godot chama o método `name` de quem estende a classe. None se não dá para saber."""
+    if name in ENGINE_VIRTUALS:
+        return True
+    virtuals = _virtuals(engine_class)
+    if virtuals is None:
+        return None if name in CLASS_SPECIFIC_VIRTUALS else False
+    return name in virtuals
+
+
+@functools.cache
+def _virtuals(engine_class: str | None) -> set[str] | None:
+    """Os métodos virtuais da classe e das que ela estende. None se ela não for do Godot."""
+    api = _api()
+    if engine_class not in api:
+        return None
+    found: set[str] = set()
+    while engine_class is not None:
+        engine_class, virtuals = api[engine_class]
+        found.update(virtuals)
+    return found
+
+
+@functools.cache
+def _api() -> dict[str, tuple[str | None, list[str]]]:
+    return json.loads(API_PATH.read_text(encoding="utf-8"))

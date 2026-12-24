@@ -106,4 +106,4 @@ O `script=` diz o que o método recebe, um arquivo `.gd`. Os outros são `scene=
 
 ## Licença
 
-[CC0 1.0](LICENSE): use como quiser, sem precisar dar crédito. O style guide na pasta `references/` da skill é da documentação do Godot, sob CC BY 3.0. Veja o [ATTRIBUTION.md](skills/godot-style-review/references/ATTRIBUTION.md).
+[CC0 1.0](LICENSE): use como quiser, sem precisar dar crédito. O style guide na pasta `references/` da skill é da documentação do Godot, sob CC BY 3.0, e a tabela de classes é do Godot, sob MIT. Veja o [ATTRIBUTION.md](skills/godot-style-review/references/ATTRIBUTION.md).

@@ -232,7 +232,7 @@ class BranchTest(GitTestCase):
                 self.assertIn(f"erro: não consegui ler a revisão em `{path}`", result.stderr)
 
     def test_custom_rules_are_optional(self):
-        self.write("a.gd", "extends Node\n\n\n" + functions("_pressed", "_b"))
+        self.write("a.gd", "extends AddonButton\n\n\n" + functions("_pressed", "_b"))
         self.assertNotIn("Regras personalizadas", self.run_script().stdout)
         self.configure("custom-rules=on")
         output = self.run_script().stdout

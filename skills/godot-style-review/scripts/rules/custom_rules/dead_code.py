@@ -13,7 +13,7 @@ from __future__ import annotations
 from findings import Findings, Rule
 from parser import Declaration
 from project import ADDONS
-from rules.utils.engine_methods import CLASS_SPECIFIC_VIRTUALS, ENGINE_VIRTUALS
+from rules.utils.engine_methods import is_engine_method
 from rules.utils.name_usage import ProjectClass, Usage, Use
 
 DEAD_CODE = Rule("dead-code", "Regras personalizadas")
@@ -33,7 +33,7 @@ def check(usage: Usage, findings: dict[str, Findings]) -> None:
             _add_dead(findings[path], name.line, what, "lida")
     for scope in usage.classes:
         for member in scope.members:
-            if member.kind in KINDS and not _is_called_by_others(scope, member):
+            if member.kind in KINDS and not _is_called_by_others(usage, scope, member):
                 _check_member(usage, scope, member, findings[scope.path])
 
 
@@ -49,7 +49,7 @@ def _check_member(
     if doubts:
         question = f"{what} é {action} em algum destes lugares: {_places(doubts)}?"
         _ask_if_dead(findings, member.line, what, action, question)
-    elif member.kind == "func" and name in CLASS_SPECIFIC_VIRTUALS:
+    elif member.kind == "func" and _is_from_engine(usage, scope, name) is None:
         question = f"`{name}` sobrescreve um método do Godot?"
         _ask_if_dead(findings, member.line, what, action, question)
     else:
@@ -69,13 +69,18 @@ def _places(uses: list[Use]) -> str:
     return ", ".join(f"`{path}:{line}`" for path, line in lines)
 
 
-def _is_called_by_others(scope: ProjectClass, member: Declaration) -> bool:
+def _is_from_engine(usage: Usage, scope: ProjectClass, name: str) -> bool | None:
+    return is_engine_method(name, usage.project.engine_class(scope.path, scope.header))
+
+
+def _is_called_by_others(usage: Usage, scope: ProjectClass, member: Declaration) -> bool:
     """Funções que o Godot, a classe mãe ou um addon de testes chama."""
     if member.kind != "func":
         return False
     name = member.name.text
     ancestors = scope.ancestors()
-    if name in ENGINE_VIRTUALS or any(ancestor.declares(name) for ancestor in ancestors):
+    is_overriding = any(ancestor.declares(name) for ancestor in ancestors)
+    if is_overriding or _is_from_engine(usage, scope, name):
         return True
     in_addon_test = any(ancestor.path.startswith(ADDONS) for ancestor in ancestors)
     return name.startswith("test") and in_addon_test

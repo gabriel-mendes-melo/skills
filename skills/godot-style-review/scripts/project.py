@@ -133,6 +133,23 @@ class Project:
             }
         return methods
 
+    def engine_class(self, path: str, statements: list[Statement]) -> str | None:
+        """O nome da classe de fora do projeto que esta estende, direto ou por outras.
+
+        Em geral, é uma classe do Godot, mas pode ser a de um addon. None quando não dá para saber.
+        """
+        seen = set()
+        while (parent := self.parent(path, statements)) is not None:
+            path, body, statements = parent
+            if id(body) in seen:
+                return None
+            seen.add(id(body))
+        reference = self._extends_tokens(statements)
+        if not reference:
+            return "RefCounted"  # a classe mãe de quem não tem `extends`
+        is_name = reference[0].kind == "name" and not self._is_compound(reference)
+        return reference[0].text if is_name else None
+
     def script(self, path: str) -> Script | None:
         if path not in self._scripts:
             try:
@@ -145,9 +162,10 @@ class Project:
         self, path: str, statements: list[Statement]
     ) -> tuple[str, list[Statement], list[Statement]] | None:
         """Caminho, corpo e instruções com o `extends` da classe de cima, se for do projeto."""
-        reference = self._extends_token(statements)
-        if reference is None:
+        tokens = self._extends_tokens(statements)
+        if not tokens or self._is_compound(tokens):
             return None
+        reference = tokens[0]
         if reference.kind == "name":
             script = self.script(path)
             for member in read_declarations(script.root) if script else []:
@@ -161,18 +179,22 @@ class Project:
         return (target, script.root, script.root) if script else None
 
     @staticmethod
-    def _extends_token(statements: list[Statement]) -> Token | None:
-        """O nome ou o caminho depois do `extends`. None para um nome composto, como `Foo.Bar`."""
+    def _is_compound(tokens: list[Token]) -> bool:
+        """Diz se o que vem depois do `extends` é um nome composto, como `Foo.Bar`."""
+        return len(tokens) > 1 and tokens[1].text == "."
+
+    @staticmethod
+    def _extends_tokens(statements: list[Statement]) -> list[Token]:
+        """O que vem depois do `extends`. Vazio quando a classe não tem um."""
         for statement in statements:
             tokens = statement.tokens
             for i, token in enumerate(tokens[:-1]):
                 if token.kind == "name" and token.text == "extends":
-                    is_compound = i + 2 < len(tokens) and tokens[i + 2].text == "."
-                    return None if is_compound else tokens[i + 1]
+                    return tokens[i + 1 :]
             declaration = read_declaration(statement)
             if declaration and declaration.kind in NAMED_KEYWORDS - {"class_name", "class"}:
-                return None
-        return None
+                return []
+        return []
 
     def _script_path(self, reference: str, path: str) -> str | None:
         if reference.startswith("uid://"):

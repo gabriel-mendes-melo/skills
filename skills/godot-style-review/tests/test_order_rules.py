@@ -6,7 +6,7 @@ import unittest
 
 from support import RuleTestCase, functions
 
-from findings import RECOMMENDED, REQUIRED
+from findings import RECOMMENDED, REQUIRED, REVIEW
 
 
 class OrderTest(RuleTestCase):
@@ -47,6 +47,20 @@ class OrderTest(RuleTestCase):
         self.assert_found("public-first", private_first, (2, RECOMMENDED))
         self.assert_found("public-first", "@onready var a = 1\n@onready var _b = 2\n")
         self.assert_found("public-first", functions("+_a", "+b"), (5, RECOMMENDED))
+
+    def test_methods_of_specific_engine_classes(self):
+        after = functions("run", "_pressed")
+        before = functions("_pressed", "run")
+        for header, engine, own in (
+            ("extends Button\n\n\n", [(8, REQUIRED)], []),
+            ("extends Node\n\n\n", [], [(8, REQUIRED)]),
+        ):
+            self.assert_found("method-order", header + after, *engine)
+            self.assert_found("method-order", header + before, *own)
+            self.assert_found("order-unclear", header + after)
+        unknown = "extends AddonButton\n\n\n"
+        self.assert_found("order-unclear", unknown + after, (8, REVIEW))
+        self.assert_found("method-order", unknown + after)
 
     def test_overridden_methods(self):
         for parent in ("Base", '"res://base.gd"', '"base.gd"', '"uid://base"'):

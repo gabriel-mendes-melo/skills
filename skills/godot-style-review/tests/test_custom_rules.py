@@ -81,7 +81,16 @@ class DeadCodeTest(AllRulesTestCase):
 
     def test_engine_methods(self):
         self.assert_found("func _process(delta):\n\tpass\n")
-        self.assert_found("func _pressed():\n\tpass\n", (1, REVIEW))
+        pressed = "func _pressed():\n\tpass\n"
+        self.assert_found("extends Button\n" + pressed)
+        self.assert_found("extends Node\n" + pressed, (2, REQUIRED))
+        self.assert_found(pressed, (1, REQUIRED))  # sem `extends`, é um RefCounted
+        self.assert_found("class A extends Button:\n\tfunc _pressed():\n\t\tpass\n")
+        self.assert_found("extends B\n" + pressed, b_gd="class_name B\nextends Button\n")
+        # Só pergunta quando não dá para saber de que classe o código vem.
+        for parent in ("AddonButton", "Addon.Button", "'missing.gd'"):
+            self.assert_found(f"extends {parent}\n" + pressed, (2, REVIEW))
+            self.assert_found(f"extends {parent}\nfunc _process(a):\n\tpass\n")
 
     def test_inheritance(self):
         base = "class_name Base\nfunc a():\n\tpass\nvar b = 1\n"
