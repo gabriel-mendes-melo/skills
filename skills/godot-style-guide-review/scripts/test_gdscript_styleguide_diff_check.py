@@ -92,11 +92,11 @@ class FormattingTest(RuleTestCase):
     def test_logical_sections(self):
         rule = "logical-sections"
         self.assert_found(rule, in_function(*["foo()"] * 4))
-        self.assert_found(rule, in_function(*["foo()"] * 5), (1, REVIEW))
+        self.assert_found(rule, in_function(*["foo()"] * 5), (1, RECOMMENDED))
         self.assert_found(rule, "func _f():\n" + "\tfoo()\n" * 3 + "\n" + "\tfoo()\n" * 2)
         nested = ["if a:", "\tfoo()", "if b:", "\tfoo()"]
         self.assert_found(rule, in_function(*nested))
-        self.assert_found(rule, in_function(*nested, "foo()"), (1, REVIEW))
+        self.assert_found(rule, in_function(*nested, "foo()"), (1, RECOMMENDED))
 
     def test_blank_lines(self):
         self.assert_found("blank-lines", "func _a():\n\tb()\n\nfunc _c():\n\td()\n", (4, REQUIRED))
@@ -122,7 +122,13 @@ class FormattingTest(RuleTestCase):
         self.assert_found("inline-comment", "a() # " + "x" * 74 + "\n", (1, RECOMMENDED))
         self.assert_found("inline-comment", "# " + "x" * 90 + "\n")
         self.assert_found("comment-space", "##Text.\n", (1, REQUIRED))
-        self.assert_found("region-space", "# region A\n# endregion\n", (1, REVIEW), (2, REQUIRED))
+        self.assert_found("region-space", "# region A\n# endregion\n", (1, REQUIRED), (2, REQUIRED))
+        self.assert_found("region-space", "# region A\n#endregion\n", (1, REQUIRED))
+        self.assert_found("region-space", "# region where it walks\n", (1, REVIEW))
+        text_inside = "#region A\n# region where it walks\n#endregion\n"
+        self.assert_found("region-space", text_inside, (2, REVIEW))
+        nested = "#region A\n# region B\n#endregion\n#endregion\n"
+        self.assert_found("region-space", nested, (2, REQUIRED))
         self.assert_found("region-space", "#region A\n#endregion\n")
         self.assert_found("region-space", "# regional text here\n")
 
@@ -191,9 +197,34 @@ class NamesTest(RuleTestCase):
     def test_virtual_names(self):
         abstract = "@abstract func attack()\n\n\n@abstract func _run()\n"
         self.assert_found("virtual-name", abstract, (1, REQUIRED))
-        self.assert_found("virtual-name", "func hook():\n\tpass\n", (1, REVIEW))
         self.assert_found("virtual-name", "func _hook():\n\tpass\n")
-        self.assert_found("private-name", "func hook():\n\tpass\n")
+        # Sem uso em outro arquivo, o nome leva `_` por ser virtual ou por ser privado.
+        hook = "func hook():\n\tpass\n"
+        self.assert_found("virtual-name", hook)
+        self.assert_found("private-name", hook, (1, REQUIRED))
+        others = {"b.gd": "func _f():\n\ta.hook()\n"}
+        self.assert_found("virtual-name", hook, (1, REVIEW), others=others)
+        self.assert_found("private-name", hook, others=others)
+
+    def test_private_names(self):
+        code = "var a: int\n\n\nfunc b():\n\tfoo()\n"
+        self.assert_found("private-name", code, (1, REQUIRED), (4, REQUIRED))
+        self.assert_found("private-name", code, (4, REQUIRED), others={"b.gd": "var _c = d.a\n"})
+        self.assert_found("private-name", code, others={"b.tscn": 'method="b" a = 1\n'})
+        self.assert_found("private-name", "var _a: int\n@export var b: int\n")
+
+    def test_local_variables(self):
+        rule = "local-variable"
+        for fixed in ("var a := 3", "var a: int", 'var a := ["b", -1, null]'):
+            self.assert_found(rule, in_function(fixed, "foo()", "bar(a)"), (2, REQUIRED))
+        for unclear in ("var a := b()", "var a := b", "var a := $B", "var a := [b]"):
+            self.assert_found(rule, in_function(unclear, "foo()", "bar(a)"), (2, REVIEW))
+        self.assert_found(rule, in_function("var a := 3", "var b := c()", "bar(a, b)"))
+        # Dentro do laço, a variável voltaria ao valor inicial a cada volta.
+        self.assert_found(rule, in_function("var a := 0", "for i in 3:", "\tfoo()", "\ta += 1"))
+        branches = ["var a := 3", "if b:", "\tfoo()", "\tbar(a)"]
+        self.assert_found(rule, in_function(*branches), (2, REQUIRED))
+        self.assert_found(rule, in_function(*branches, "else:", "\tbar(a)"))
 
     def test_types(self):
         self.assert_found("ambiguous-type", "var a := 0\n", (1, REQUIRED))
@@ -272,7 +303,8 @@ class GuideExamplesTest(unittest.TestCase):
                 if is_bad:
                     self.assertTrue(found, "nada acusado num exemplo ruim")
                     continue
-                rules = {f.rule for f in found if f.level != REVIEW}
+                # Sozinho, um exemplo não tem outro arquivo que use os nomes públicos dele.
+                rules = {f.rule for f in found if f.level != REVIEW} - {"private-name"}
                 expected = {rule for title, rule in EXPECTED_IN_GUIDE if title == section}
                 self.assertLessEqual(rules, expected)
         self.assertGreater(count, 0)
@@ -354,12 +386,15 @@ class BranchTest(unittest.TestCase):
         (self.root / path).write_bytes(text.encode("utf-8"))
 
     def run_script(
-        self, rules: dict[str, bool] | None = None, folder: Path | None = None
+        self,
+        rules: dict[str, bool] | None = None,
+        folder: Path | None = None,
+        before: str = "pass",
     ) -> subprocess.CompletedProcess:
         code = (
             "import sys; sys.path.insert(0, sys.argv.pop(1)); "
             "import gdscript_styleguide_diff_check as checker; "
-            f"checker.RULES.update({rules or ALL_RULES_ON}); sys.exit(checker.main())"
+            f"checker.RULES.update({rules or ALL_RULES_ON}); {before}; sys.exit(checker.main())"
         )
         scripts = str(Path(checker.__file__).parent)
         command = [sys.executable, "-B", "-c", code, scripts, "--base", "HEAD"]
@@ -408,6 +443,12 @@ class BranchTest(unittest.TestCase):
     def test_fails_on_unreadable_code(self):
         self.write("new.gd", "var _a = (\n")
         self.assertEqual(2, self.run_script().returncode)
+
+    def test_reports_unexpected_failure(self):
+        result = self.run_script(before="checker.report = None")
+        self.assertEqual(2, result.returncode, result.stdout + result.stderr)
+        self.assertIn("Traceback", result.stderr)
+        self.assertIn("\nerro: falha inesperada no script: TypeError(", result.stderr)
 
 
 if __name__ == "__main__":

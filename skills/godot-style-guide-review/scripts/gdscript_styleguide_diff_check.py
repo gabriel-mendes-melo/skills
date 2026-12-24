@@ -33,6 +33,7 @@ import os
 import posixpath
 import re
 import subprocess
+import traceback
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -1445,9 +1446,32 @@ class ScriptChecker:
 
     # Comentários
 
+    def _spaced_region_lines(self) -> set[int]:
+        """Linhas em que `# region` com certeza abre uma região.
+
+        Há certeza quando sobra um `#endregion` depois dela, sem um `#region` que ele feche.
+        """
+        lines: set[int] = set()
+        opened, spaced = 0, []
+        for token in self.script.comments:
+            region = re.match(r"#(\s*)(region|endregion)\b", token.text)
+            if region is None or self.script.first_on_line[token.line] is not token:
+                continue
+            if region.group(2) == "region":
+                if region.group(1):
+                    spaced.append(token.line)
+                else:
+                    opened += 1
+            elif opened:
+                opened -= 1
+            elif spaced:
+                lines.add(spaced.pop())
+        return lines
+
     def _check_comments(self) -> None:
         section = "Comment spacing"
         unclear: list[Token] = []
+        spaced_regions = self._spaced_region_lines()
         for token in self.script.comments:
             first = self.script.first_on_line[token.line]
             is_region = re.match(r"#(region|endregion)\b", token.text)
@@ -1461,8 +1485,13 @@ class ScriptChecker:
             if is_region:
                 continue
             spaced_region = re.match(r"#\s+(region|endregion)\b", token.text)
-            if spaced_region and spaced_region.group(1) == "endregion":
-                message = f"`#endregion` sem espaço depois do `#`, aqui há `{token.text[:40]}`"
+            if spaced_region and (
+                spaced_region.group(1) == "endregion" or token.line in spaced_regions
+            ):
+                message = (
+                    f"`#{spaced_region.group(1)}` sem espaço depois do `#`, "
+                    f"aqui há `{token.text[:40]}`"
+                )
                 self.add(token.line, REQUIRED, message, section, "region-space")
                 continue
             if spaced_region:
@@ -1980,7 +2009,7 @@ class ScriptChecker:
         self._check_public_first(members, inherited)
         self._check_blank_lines_around(members, is_inner=owner is not None)
         self._check_member_variables(members)
-        self._check_virtual_names(members, inherited)
+        self._check_virtual_names(members, inherited, owner)
         self._check_private_names(members, owner)
         for member in members:
             if member.kind == "func":
@@ -2263,7 +2292,9 @@ class ScriptChecker:
                     return True
         return False
 
-    def _check_virtual_names(self, members: list[Declaration], inherited: set[str]) -> None:
+    def _check_virtual_names(
+        self, members: list[Declaration], inherited: set[str], owner: Declaration | None
+    ) -> None:
         for member in members:
             if member.kind != "func" or member.name is None or member.is_static:
                 continue
@@ -2273,7 +2304,7 @@ class ScriptChecker:
             if any(a.text == "@abstract" for a in member.annotations):
                 message = f"`_` antes do nome de método que deve ser sobrescrito, aqui é `{name}`"
                 self.add(member.line, REQUIRED, message, FUNCTIONS_SECTION, "virtual-name")
-            elif self._is_stub(member):
+            elif self._is_stub(member) and self._is_public(name, owner):
                 message = f"`{name}` só tem `pass`: deve ser sobrescrito? Se sim, leva `_` no nome"
                 self.add(member.line, REVIEW, message, FUNCTIONS_SECTION, "virtual-name")
 
@@ -2290,15 +2321,19 @@ class ScriptChecker:
             if member.kind not in ("var", "func") or member.name is None or member.is_export:
                 continue
             is_abstract = any(a.text == "@abstract" for a in member.annotations)
-            if member.kind == "func" and (is_abstract or self._is_stub(member)):
+            if member.kind == "func" and is_abstract:
                 continue  # já conferido como método a sobrescrever
             name = member.name.text
-            if name.startswith("_") or self.project.is_used_outside(name, self.path):
+            if name.startswith("_") or self._is_public(name, owner):
                 continue
-            if owner is not None and self._is_used_outside_class(name, owner):
-                continue
-            message = f"`{name}` é só de uso interno? Nenhum outro arquivo usa esse nome"
-            self.add(member.line, REVIEW, message, FUNCTIONS_SECTION, "private-name")
+            message = f"`_` antes de nome privado, aqui é `{name}`, que nenhum outro arquivo usa"
+            self.add(member.line, REQUIRED, message, FUNCTIONS_SECTION, "private-name")
+
+    def _is_public(self, name: str, owner: Declaration | None) -> bool:
+        """Diz se o nome aparece em outro arquivo ou, numa classe interna, fora dela."""
+        return self.project.is_used_outside(name, self.path) or (
+            owner is not None and self._is_used_outside_class(name, owner)
+        )
 
     def _is_used_outside_class(self, name: str, owner: Declaration) -> bool:
         first, last = owner.statement.line, owner.statement.end_line
@@ -2323,11 +2358,11 @@ class ScriptChecker:
         is_long = len(body) >= LOGICAL_SECTIONS_MIN_STATEMENTS
         if is_long and not has_blank_line and function.name is not None:
             message = (
-                f"a função `{function.name.text}` tem {len(body)} instruções e nenhuma linha em "
-                "branco. Ela tem partes que deveriam ser separadas?"
+                "linha em branco entre as partes da função, "
+                f"aqui `{function.name.text}` tem {len(body)} instruções e nenhuma"
             )
             span = (statement.line, statement.end_line)
-            self.add(function.line, REVIEW, message, "Blank lines", "logical-sections", span)
+            self.add(function.line, RECOMMENDED, message, "Blank lines", "logical-sections", span)
         for child in body:
             declaration = self.declared[id(child)]
             if declaration and declaration.kind == "var" and declaration.name:
@@ -2355,6 +2390,15 @@ class ScriptChecker:
         between = following[: following.index(target)]
         if any(not self._declares_local(s) for s in between):
             name = declaration.name
+            tokens = statement.tokens
+            variable = read_variable(tokens, declaration.keyword_index + 1, len(tokens))
+            if is_fixed_value(variable.value):
+                message = (
+                    "variável local perto do primeiro uso, "
+                    f"aqui `{name.text}` só é usada a partir da linha {target.line}"
+                )
+                self.add(name.line, REQUIRED, message, "Local variables", "local-variable")
+                return
             message = (
                 f"`{name.text}` pode descer para perto do primeiro uso, "
                 f"na linha {target.line}, sem mudar o resultado?"
@@ -2385,6 +2429,14 @@ def uses_name(statement: Statement, name: str) -> bool:
     return any(
         token.kind == "name" and token.text == name and (i == 0 or tokens[i - 1].text != ".")
         for i, token in enumerate(tokens)
+    )
+
+
+def is_fixed_value(value: list[Token]) -> bool:
+    """Diz se o valor é sempre o mesmo, em qualquer ponto da função. Vale também sem valor."""
+    return all(
+        token.kind in ("number", "string", "op") or token.text in ("true", "false", "null")
+        for token in value
     )
 
 
@@ -2836,6 +2888,10 @@ def main() -> int:
         report(root, results)
     except CheckError as error:
         print(f"erro: {error}", file=sys.stderr)
+        return 2
+    except Exception as error:
+        traceback.print_exc()
+        print(f"erro: falha inesperada no script: {error!r}", file=sys.stderr)
         return 2
     return 1 if any(finding.level == REQUIRED for _, finding in results) else 0
 
