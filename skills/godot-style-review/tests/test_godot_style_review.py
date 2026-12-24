@@ -172,6 +172,16 @@ class BranchTest(GitTestCase):
         self.assertIn("obrigatório: o sinal `door_open` não está no passado", final)
         self.assertNotIn("`opened`", final)
 
+    def test_reviews_show_each_guide_section_once(self):
+        self.write("a.gd", "extends Node\n\nsignal b\nsignal c\n")
+        output, _ = self.start_review()
+        self.assertTrue(
+            output.startswith("--- seção do guia: Signals ---\n\nSignals\n~~~~"), output
+        )
+        self.assertEqual(1, output.count("--- seção do guia:"))
+        self.assertIn("    signal score_changed\n\n--- fim da seção ---\n\n1. [a.gd:3]", output)
+        self.assertEqual(2, output.count("   - guia: 4.8.rst:733, seção Signals\n"))
+
     def test_reviews_at_the_same_time_do_not_mix(self):
         self.write("a.gd", "extends Node\n\nsignal door_open\n")
         _, first = self.start_review()
@@ -397,7 +407,11 @@ class BranchTest(GitTestCase):
 
     def test_fails_on_unreadable_code(self):
         self.write("new.gd", "var _a = (\n")
-        self.assertEqual(2, self.run_script().returncode)
+        result = self.run_script()
+        self.assertEqual(2, result.returncode)
+        self.assertEqual(
+            "erro: não consegui ler new.gd, linha 1: `(` sem fechamento; feche-o\n", result.stderr
+        )
 
     def test_reports_unexpected_failure(self):
         result = self.run_script(before="checker.Report = None")

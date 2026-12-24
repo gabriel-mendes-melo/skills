@@ -13,6 +13,11 @@ from project import read_text
 # --- Acesso ao git: o que a branch mudou e como os arquivos eram antes ---
 
 
+BASE_SOLUTION = (
+    "informe outra com `--config base=<branch>`; o `git branch -a` mostra as que existem"
+)
+
+
 @dataclass
 class Change:
     path: str
@@ -29,13 +34,16 @@ class Repository:
         try:
             return subprocess.run(["git", "-C", str(self.root), *arguments], capture_output=True)
         except FileNotFoundError:
-            raise CheckError("não encontrei o git") from None
+            raise CheckError("não encontrei o git", "instale-o e abra o terminal de novo") from None
 
     def _output(self, *arguments: str) -> bytes:
         result = self._run(*arguments)
         if result.returncode:
             detail = result.stderr.decode("utf-8", "replace").strip()
-            raise CheckError(f"o comando `git {' '.join(arguments)}` falhou: {detail}")
+            raise CheckError(
+                f"o comando `git {' '.join(arguments)}` falhou: {detail}",
+                "resolva esse erro do git",
+            )
         return result.stdout
 
     def _paths(self, *arguments: str) -> list[str]:
@@ -46,18 +54,18 @@ class Repository:
         result = self._run("symbolic-ref", "--short", "refs/remotes/origin/HEAD")
         if result.returncode:
             raise CheckError(
-                "não encontrei a branch padrão do remoto (origin/HEAD); "
-                "rode `git remote set-head origin -a` ou informe a branch com `--config base=<branch>`"
+                "não encontrei a branch padrão do remoto (origin/HEAD)",
+                "rode `git remote set-head origin -a` ou use `--config base=<branch>`",
             )
         return result.stdout.decode("utf-8").strip()
 
     def starting_point(self, base: str) -> str:
         """O commit em que a branch atual saiu da branch de comparação."""
         if self._run("rev-parse", "--verify", "--quiet", f"{base}^{{commit}}").returncode:
-            raise CheckError(f"não encontrei a branch de comparação `{base}`")
+            raise CheckError(f"não encontrei a branch de comparação `{base}`", BASE_SOLUTION)
         result = self._run("merge-base", base, "HEAD")
         if result.returncode:
-            raise CheckError(f"a branch atual não tem commits em comum com `{base}`")
+            raise CheckError(f"a branch atual não tem commits em comum com `{base}`", BASE_SOLUTION)
         return result.stdout.decode("ascii").strip()
 
     def files(self) -> list[str]:

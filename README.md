@@ -77,7 +77,7 @@ O código fica em [scripts/](skills/godot-style-review/scripts), e os documentos
 | Parte | O que faz |
 | --- | --- |
 | `godot_style_review.py` | O comando: lê os parâmetros e chama o resto. Comece a ler por aqui. |
-| `report.py` | Monta a lista em markdown, com as linhas do guia, e aplica as respostas. |
+| `report.py` | Monta a lista em markdown, com as linhas e as seções do guia, e aplica as respostas. |
 | `saved_review.py` | Guarda o resultado do `--reviews` num arquivo e o lê no `--answers`, que assim não confere tudo de novo. Cada execução tem os seus arquivos. |
 | `config.py` | Lê, muda e grava a configuração do projeto. |
 | `linter.py` | Roda as regras nas mudanças da branch. |

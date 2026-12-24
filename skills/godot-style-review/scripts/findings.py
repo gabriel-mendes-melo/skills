@@ -11,7 +11,12 @@ from typing import Any
 
 
 class CheckError(Exception):
-    """Falha que impede a conferência. O script para e mostra a mensagem."""
+    """Falha que impede a conferência. O script para e mostra o problema e como resolver."""
+
+    def __init__(self, problem: str, solution: str) -> None:
+        super().__init__(f"{problem}; {solution}")
+        self.problem = problem
+        self.solution = solution
 
 
 # --- O que é uma regra e o que é um resultado. Tudo o que confere código usa estas classes ---

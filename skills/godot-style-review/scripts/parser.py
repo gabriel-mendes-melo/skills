@@ -80,7 +80,9 @@ def tokenize(text: str) -> list[Token]:
         elif char == "\\":
             match = re.compile(r"\\\r?\n").match(text, pos)
             if not match:
-                raise CheckError(f"linha {line}: `\\` fora do fim da linha")
+                raise CheckError(
+                    f"linha {line}: `\\` fora do fim da linha", "tire o que vem depois dele"
+                )
             kind, end = "continuation", match.end()
         elif char == "#":
             end = text.find("\n", pos)
@@ -103,9 +105,11 @@ def tokenize(text: str) -> list[Token]:
         elif operator := OPERATOR_RE.match(text, pos):
             kind, end = "op", operator.end()
         elif NOT_UTF8_RE.match(char):
-            raise CheckError(f"linha {line}: não está em UTF-8")
+            raise CheckError(f"linha {line}: não está em UTF-8", "salve o arquivo em UTF-8")
         else:
-            raise CheckError(f"linha {line}: não reconheço o caractere {char!r}")
+            raise CheckError(
+                f"linha {line}: não reconheço o caractere {char!r}", "tire-o ou corrija-o"
+            )
 
         value = text[pos:end]
         newlines = value.count("\n")
@@ -132,7 +136,7 @@ def _string_end(text: str, quote: re.Match, line: int) -> int:
             return pos + len(delimiter)
         else:
             pos += 1
-    raise CheckError(f"linha {line}: texto entre aspas sem fechamento")
+    raise CheckError(f"linha {line}: texto entre aspas sem fechamento", "feche as aspas")
 
 
 # --- Segundo passo da leitura do GDScript: tokens -> instruções ---
@@ -252,14 +256,16 @@ class Script:
                 context.brackets.append(token)
             elif token.kind == "op" and token.text in VALUE_ENDINGS:
                 if not context.brackets or OPENERS[context.brackets[-1].text] != token.text:
-                    raise CheckError(f"linha {token.line}: `{token.text}` sem abertura")
+                    raise CheckError(
+                        f"linha {token.line}: `{token.text}` sem abertura", "tire-o ou abra-o antes"
+                    )
                 context.brackets.pop()
 
         while contexts:
             context = contexts.pop()
             if context.brackets:
                 opener = context.brackets[-1]
-                raise CheckError(f"linha {opener.line}: `{opener.text}` sem fechamento")
+                raise CheckError(f"linha {opener.line}: `{opener.text}` sem fechamento", "feche-o")
             self._finish(context)
 
     def _start(self, context: _Context, token: Token) -> None:

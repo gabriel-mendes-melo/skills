@@ -14,6 +14,7 @@ from rule_index import ENTRIES
 
 # Cada execução tem um id, no nome da revisão, `.json`, e no da lista final, `.md`.
 PREFIX = "godot-style-review-"
+TEMP_SOLUTION = "confira o espaço e a permissão da pasta temporária do sistema"
 MAX_AGE_SECONDS = 24 * 60 * 60
 
 
@@ -38,7 +39,9 @@ def save_review(review: SavedReview) -> Path:
         ) as file:
             file.write(text)
     except OSError as error:
-        raise CheckError(f"não consegui gravar a revisão: {error.strerror}") from None
+        raise CheckError(
+            f"não consegui gravar a revisão: {error.strerror}", TEMP_SOLUTION
+        ) from None
     return Path(file.name)
 
 
@@ -48,7 +51,9 @@ def finish_review(path: str, final_list: str) -> Path:
     try:
         final_path.write_text(final_list, encoding="utf-8", newline="\n")
     except OSError as error:
-        raise CheckError(f"não consegui gravar {final_path}: {error.strerror}") from None
+        raise CheckError(
+            f"não consegui gravar {final_path}: {error.strerror}", TEMP_SOLUTION
+        ) from None
     _delete(Path(path))
     return final_path
 
@@ -83,7 +88,7 @@ def load_review(path: str) -> SavedReview:
         return SavedReview(**data)
     except (OSError, ValueError, KeyError, TypeError):
         raise CheckError(
-            f"não consegui ler a revisão em `{path}`; "
+            f"não consegui ler a revisão em `{path}`",
             "use o arquivo da linha `revisão:`, que só vale para um --answers, ou rode o "
-            "--reviews de novo"
+            "--reviews de novo",
         ) from None

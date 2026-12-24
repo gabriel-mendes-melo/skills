@@ -68,7 +68,7 @@ from __future__ import annotations
 import sys
 
 if sys.version_info < (3, 11):
-    sys.exit("erro: este script precisa do Python 3.11 ou mais novo")
+    sys.exit("erro: o Python é antigo; instale o 3.11 ou mais novo, disponível como `python`")
 
 import argparse
 import traceback
@@ -105,15 +105,20 @@ def main() -> int:
         print(f"erro: {error}", file=sys.stderr)
     except Exception as error:
         traceback.print_exc()
-        print(f"erro: falha inesperada no script: {error!r}", file=sys.stderr)
+        print(
+            f"erro: falha inesperada no script: {error!r}; rode de novo e, se continuar, avise "
+            "quem mantém a skill, com o texto acima",
+            file=sys.stderr,
+        )
     return 2
 
 
 class ArgumentParser(argparse.ArgumentParser):
     def error(self, message: str) -> None:
         raise CheckError(
-            f"não entendi os parâmetros ({message}); use só `--config nome=valor` ou "
-            "`--config-only nome=valor`, como em `--config custom-rules=on quotes=off`"
+            f"não entendi os parâmetros ({message})",
+            "use só `--config nome=valor` ou `--config-only nome=valor`, como em "
+            "`--config custom-rules=on quotes=off`",
         )
 
 

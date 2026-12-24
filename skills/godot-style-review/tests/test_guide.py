@@ -8,7 +8,7 @@ import unittest
 from support import AllRulesTestCase, check
 
 from findings import REVIEW
-from report import GUIDE_PATH, guide_links
+from report import GUIDE_PATH, guide_places
 from rule_index import OFFICIAL_STYLE_GUIDE
 from rules.utils.name_format import to_snake_case
 
@@ -51,9 +51,12 @@ class GuideQuotesTest(unittest.TestCase):
             if is_bad
             for offset in range(code.count("\n"))
         }
-        for quote, link in guide_links().items():
+        for quote, place in guide_places().items():
             with self.subTest(quote=quote):
-                self.assertNotIn(int(link.rpartition(":")[2]), bad_lines)
+                self.assertNotIn(place.line, bad_lines)
+                self.assertIn(quote, place.section)
+                self.assertTrue(place.section.startswith(f"{place.title}\n"))
+                self.assertEqual(1, len(re.findall(r"^[=~-]{4,}$", place.section, re.M)))
 
 
 def guide_examples():

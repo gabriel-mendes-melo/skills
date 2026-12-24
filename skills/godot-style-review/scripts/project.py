@@ -29,7 +29,10 @@ def find_project_root(start: Path) -> Path:
     for folder in (start, *start.parents):
         if (folder / "project.godot").is_file():
             return folder
-    raise CheckError(f"não encontrei um project.godot em {start} nem nas pastas acima")
+    raise CheckError(
+        f"não encontrei um project.godot em {start} nem nas pastas acima",
+        "use a skill na pasta de um projeto Godot",
+    )
 
 
 def godot_version(root: Path) -> tuple[int, int] | None:
@@ -47,7 +50,9 @@ def read_text(root: Path, path: str) -> str:
     try:
         content = (root / path).read_bytes()
     except OSError as error:
-        raise CheckError(f"não consegui ler {path}: {error.strerror}") from None
+        raise CheckError(
+            f"não consegui ler {path}: {error.strerror}", "confira a permissão do arquivo"
+        ) from None
     return content.decode("utf-8", "surrogateescape")
 
 
@@ -55,7 +60,7 @@ def read_script(path: str, text: str) -> Script:
     try:
         return Script(text)
     except CheckError as error:
-        raise CheckError(f"não consegui ler {path}, {error}") from None
+        raise CheckError(f"não consegui ler {path}, {error.problem}", error.solution) from None
 
 
 def names_in(path: str, text: str) -> set[str]:
@@ -65,7 +70,7 @@ def names_in(path: str, text: str) -> set[str]:
     try:
         tokens = tokenize(text.removeprefix("\ufeff"))
     except CheckError as error:
-        raise CheckError(f"não consegui ler {path}, {error}") from None
+        raise CheckError(f"não consegui ler {path}, {error.problem}", error.solution) from None
     return {
         word
         for token in tokens

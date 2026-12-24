@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import os
-from dataclasses import replace
+import re
+from dataclasses import dataclass, replace
 from pathlib import Path
 from urllib.parse import quote
 
@@ -29,7 +30,7 @@ class Report:
         self.config = config
         self.rule_lists = config.rule_lists()
         max_problems, max_questions = config.values[MAX_PROBLEMS], config.values[MAX_QUESTIONS]
-        self.links = guide_links()
+        self.places = guide_places()
         unique = {self._result_text(result): result for result in results}.values()
         reviews = [result for result in unique if result[1].level == REVIEW]
         problems = _by_level([result for result in unique if result[1].level != REVIEW])
@@ -38,9 +39,17 @@ class Report:
         self.hidden_questions = len(reviews[max_questions:])
 
     def reviews(self) -> str:
-        """Só os `a revisar`."""
+        """Só os `a revisar`, depois das seções do guia de que eles precisam."""
         reviews = [result for result in self.results if result[1].level == REVIEW]
-        return f"{self._listing(reviews)}{len(reviews)} {REVIEW}\n"
+        quotes = [finding.rule.quote for _, finding in reviews if finding.rule.quote]
+        sections = {self.places[quote].title: self.places[quote].section for quote in quotes}
+        text = "".join(
+            f"--- seção do guia: {title} ---\n\n{section}\n\n--- fim da seção ---\n\n"
+            for title, section in sections.items()
+        )
+        for number, result in enumerate(reviews, 1):
+            text += f"{number}. {self._result_text(result, names_section=True)}\n"
+        return f"{text}{len(reviews)} {REVIEW}\n"
 
     def full(self) -> str:
         """Todos os resultados, a contagem, as regras desligadas e os avisos."""
@@ -80,7 +89,7 @@ class Report:
         items = enumerate(results, start)
         return header + "".join(f"{i}. {self._result_text(result)}\n" for i, result in items)
 
-    def _result_text(self, result: Result) -> str:
+    def _result_text(self, result: Result, names_section: bool = False) -> str:
         """Um resultado em markdown, sem o número."""
         path, finding = result
         rule = f"[{finding.rule.section}: {finding.rule.id}]"
@@ -92,7 +101,9 @@ class Report:
             lines.append(f"{finding.level}: {finding.message} {rule}")
         lines.append(f"solução: {finding.solution}")
         if finding.rule.quote:
-            lines.append(f"guia: {self.links[finding.rule.quote]}")
+            place = self.places[finding.rule.quote]
+            section = f", seção {place.title}" if names_section else ""
+            lines.append(f"guia: {place.link}{section}")
         return "\n   - ".join(lines) + "\n"
 
     def _place(self, path: str, finding: Finding) -> str:
@@ -144,14 +155,14 @@ def _read_answers(texts: list[str], total: int) -> dict[int, str]:
         number, _, answer = text.partition("=")
         if not number.isdecimal() or answer not in ANSWERS or int(number) in answers:
             raise CheckError(
-                f"resposta inválida ou repetida: `{text}`; use uma por item, como em 1=sim, "
-                "2=não ou 3=dúvida"
+                f"resposta inválida ou repetida: `{text}`",
+                "use uma por item, como em 1=sim, 2=não ou 3=dúvida",
             )
         answers[int(number)] = answer
     if set(answers) != set(range(1, total + 1)):
         raise CheckError(
-            f"há {total} `a revisar`, e o --answers precisa de uma resposta para cada um, com os "
-            "números da saída do --reviews"
+            f"há {total} `a revisar`, e as respostas não são uma para cada um",
+            "use no --answers todos os números da saída do --reviews",
         )
     return answers
 
@@ -166,19 +177,38 @@ GUIDE_URL = (
 )
 
 
-def guide_links() -> dict[str, str]:
-    """`arquivo:linha` do guia para cada trecho citado pelas regras."""
+@dataclass(frozen=True)
+class GuidePlace:
+    """O lugar de um trecho no guia."""
+
+    line: int
+    title: str  # da seção
+    section: str  # o texto inteiro da seção, com o título
+
+    @property
+    def link(self) -> str:
+        return f"{GUIDE_PATH.name}:{self.line}"
+
+
+def guide_places() -> dict[str, GuidePlace]:
+    """O lugar no guia de cada trecho citado pelas regras."""
     try:
         lines = GUIDE_PATH.read_text(encoding="utf-8").split("\n")
     except OSError as error:
-        raise CheckError(f"não consegui ler o guia em {GUIDE_PATH}: {error.strerror}") from None
-    links = {}
+        problem = f"não consegui ler o guia em {GUIDE_PATH}: {error.strerror}"
+        raise CheckError(problem, "instale a skill de novo") from None
+    # As linhas dos títulos, que são as de cima de um sublinhado, contadas a partir do 0.
+    titles = [i for i, line in enumerate(lines[1:]) if re.fullmatch(r"([=~-])\1{3,}", line)]
+    places = {}
     for quote in dict.fromkeys(rule.quote for rule in OFFICIAL_STYLE_GUIDE.rules):
         number = next((i for i, line in enumerate(lines, 1) if quote in line), None)
         if number is None:
-            raise CheckError(f"não encontrei no guia o trecho `{quote}`")
-        links[quote] = f"{GUIDE_PATH.name}:{number}"
-    return links
+            raise CheckError(f"não encontrei no guia o trecho `{quote}`", "instale a skill de novo")
+        start = max(i for i in titles if i < number)
+        end = min((i for i in titles if i >= number), default=len(lines))
+        section = "\n".join(lines[start:end]).strip()
+        places[quote] = GuidePlace(number, lines[start], section)
+    return places
 
 
 def version_warning(root: Path) -> str:

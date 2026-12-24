@@ -11,9 +11,11 @@ argument-hint: "[--config <nome=valor ...>] [--config-only <nome=valor ...>]"
    - Se a skill receber parâmetros, acrescente-os, sem mudar nada, a este comando.
    - Nunca crie, mude ou apague o `godot-style-review.json` do projeto. Só o script faz isso.
    - Se a skill receber `--config-only`, mostre a saída, sem mudar nada, e pare.
-2. Se este comando ou o do passo 4 não rodar ou mostrar `erro:`, mostre o erro, diga como resolver e pare.
+   - Se a saída vier cortada, leia-a inteira antes de continuar.
+2. Se este comando ou o do passo 4 mostrar `erro:`, mostre o texto a partir daí, sem mudar nada, e pare. Ele já diz como resolver.
+   - Se o comando não rodar porque falta o `python`, diga que a skill precisa do Python 3.11 ou mais novo, disponível como `python`, e pare.
 3. Para cada item `a revisar`:
-   1. Se o item tiver a linha `guia:`, leia inteira, em `references/4.8.rst`, desta skill, a seção da linha indicada nela.
+   1. Se o item tiver a linha `guia:`, use a seção do guia que ela indica. O texto dela está no começo da saída.
    2. Leia inteiros o arquivo do item e os arquivos citados na linha `a revisar`.
    3. Responda à pergunta da linha `a revisar` com `sim` ou `não`. Se não der para saber pelos arquivos lidos nem pelo guia, responda `dúvida`.
 4. Na mesma pasta, rode `python "<pasta desta skill>/scripts/godot_style_review.py" --answers "<arquivo da linha revisão:>" <número do item>=<resposta>`, com uma resposta para cada item, como em `1=sim 2=não 3=dúvida`.

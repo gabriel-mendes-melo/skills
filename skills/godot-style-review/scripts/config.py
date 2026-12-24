@@ -21,6 +21,10 @@ MAX_PROBLEMS = "max-problems"  # máximo de `obrigatório` e `recomendado`, junt
 MAX_QUESTIONS = "max-questions"  # máximo de `a revisar`
 LIMITS = (MAX_PROBLEMS, MAX_QUESTIONS)
 
+# O que fazer quando o arquivo tem um erro.
+FILE_SOLUTION = "corrija-o ou apague-o para voltar ao padrão"
+FILE_VALUES = "No arquivo, on é true e off é false"
+
 SWITCH = {"on": True, "off": False}
 
 Value = bool | int | str
@@ -39,15 +43,13 @@ class Config:
         }
         unknown = [name for name in changes if name not in self.defaults]
         if unknown:
-            raise CheckError(self._unknown_names(unknown))
+            raise self._unknown_names(unknown)
         for name, value in changes.items():
             self._check_value(name, value)
         self.values = {**self.defaults, **changes}
 
     def changes(self) -> dict[str, Value]:
-        return {
-            name: value for name, value in self.values.items() if value != self.defaults[name]
-        }
+        return {name: value for name, value in self.values.items() if value != self.defaults[name]}
 
     def update(self, texts: list[str]) -> None:
         """Aplica mudanças como `quotes=off`. Com qualquer erro, não muda nada."""
@@ -56,16 +58,16 @@ class Config:
         for text in texts:
             name, equals, value = text.partition("=")
             if not equals:
-                raise CheckError(f"não entendi `{text}`; use nome=valor, como em quotes=off")
+                raise CheckError(f"não entendi `{text}`", "use nome=valor, como em quotes=off")
             if name in changes:
-                raise CheckError(f"`{name}` aparece mais de uma vez; deixe um valor só")
+                raise CheckError(f"`{name}` aparece mais de uma vez", "deixe um valor só")
             if name not in self.defaults:
                 unknown.append(name)
                 continue
             changes[name] = self._read_value(name, value)
             self._check_value(name, changes[name])
         if unknown:
-            raise CheckError(self._unknown_names(unknown))
+            raise self._unknown_names(unknown)
         self.values.update(changes)
 
     def apply(self) -> None:
@@ -74,7 +76,7 @@ class Config:
             entry.enabled = self.values[name]
         if not any(rules.has_enabled_rules() for rules in self.rule_lists()):
             raise CheckError(
-                "nenhuma regra ligada; ligue alguma, como em `--config official-style-guide=on`"
+                "nenhuma regra ligada", "ligue alguma, como em `--config official-style-guide=on`"
             )
 
     def rule_lists(self) -> list[RuleList]:
@@ -102,18 +104,18 @@ class Config:
     def _check_value(name: str, value: Value) -> None:
         if name == BASE:
             if not isinstance(value, str):
-                raise CheckError(f"valor inválido em `{BASE}`; use o nome de uma branch")
+                raise CheckError(f"valor inválido em `{BASE}`", "use o nome de uma branch")
         elif name in LIMITS:
             if type(value) is not int or value < 1:
-                raise CheckError(f"valor inválido em `{name}`; use um número, 1 ou mais")
+                raise CheckError(f"valor inválido em `{name}`", "use um número, 1 ou mais")
         elif type(value) is not bool:
-            raise CheckError(f"valor inválido em `{name}`; use on ou off")
+            raise CheckError(f"valor inválido em `{name}`", "use on ou off")
 
     @staticmethod
-    def _unknown_names(names: list[str]) -> str:
-        return (
-            f"não conheço: {', '.join(names)}; os nomes são: "
-            f"{', '.join((*GROUPS, *LIMITS, BASE, *sorted(ENTRIES)))}"
+    def _unknown_names(names: list[str]) -> CheckError:
+        return CheckError(
+            f"não conheço: {', '.join(names)}",
+            f"os nomes são: {', '.join((*GROUPS, *LIMITS, BASE, *sorted(ENTRIES)))}",
         )
 
 
@@ -124,20 +126,18 @@ def read_config(root: Path) -> Config:
     except FileNotFoundError:
         return Config({})
     except (OSError, ValueError) as error:
-        raise CheckError(f"não consegui ler {path}: {error}") from None
+        raise CheckError(f"não consegui ler {path}: {error}", FILE_SOLUTION) from None
     try:
         changes = json.loads(text)
     except ValueError as error:
-        raise CheckError(
-            f"{path} não é um JSON válido ({error}); corrija-o ou apague-o para voltar ao padrão"
-        ) from None
+        raise CheckError(f"{path} não é um JSON válido ({error})", FILE_SOLUTION) from None
     if not isinstance(changes, dict):
-        raise CheckError(f"{path} não é um objeto JSON; apague-o para voltar ao padrão")
+        raise CheckError(f"{path} não é um objeto JSON", FILE_SOLUTION)
     try:
         return Config(changes)
     except CheckError as error:
         raise CheckError(
-            f"há um erro em {path}: {error}. No arquivo, on é true e off é false"
+            f"há um erro em {path}: {error.problem}", f"{error.solution}. {FILE_VALUES}"
         ) from None
 
 
@@ -151,4 +151,7 @@ def write_config(root: Path, config: Config) -> None:
         os.replace(temporary, path)
     except OSError as error:
         temporary.unlink(missing_ok=True)
-        raise CheckError(f"não consegui gravar {path}: {error.strerror}") from None
+        raise CheckError(
+            f"não consegui gravar {path}: {error.strerror}",
+            "confira a permissão da pasta do projeto",
+        ) from None
