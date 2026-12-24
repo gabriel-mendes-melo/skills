@@ -12,7 +12,7 @@ from typing import Any
 from findings import CheckError, Finding, Result
 from rule_index import ENTRIES
 
-# Cada execução tem um id, no nome da revisão, `.json`, e no da lista final, `.md`.
+# Cada revisão, `.json`, e cada lista final, `.md`, tem um id no nome.
 PREFIX = "godot-style-review-"
 TEMP_SOLUTION = "confira o espaço e a permissão da pasta temporária do sistema"
 MAX_AGE_SECONDS = 24 * 60 * 60
@@ -30,32 +30,44 @@ def save_review(review: SavedReview) -> Path:
     """Guarda a revisão num arquivo só dela, para várias rodarem ao mesmo tempo no projeto."""
     _delete_old_files()
     results = [
-        [path, {**vars(finding), "rule": finding.rule.id}] for path, finding in review.results
+        # Os trechos só servem para responder às perguntas, que já foram mostradas.
+        [path, {**vars(finding), "rule": finding.rule.id, "places": ()}]
+        for path, finding in review.results
     ]
-    text = json.dumps({**vars(review), "root": str(review.root), "results": results})
+    data = {**vars(review), "root": str(review.root), "results": results}
+    return _save(json.dumps(data), ".json")
+
+
+def finish_review(path: str, final_list: str) -> Path:
+    """Grava a lista final de uma revisão e apaga a revisão."""
+    final_path = save_final_list(final_list)
+    _delete(Path(path))
+    return final_path
+
+
+def save_final_list(final_list: str) -> Path:
+    _delete_old_files()
+    return _save(final_list, ".md")
+
+
+def _save(text: str, suffix: str) -> Path:
+    """Grava num arquivo novo. O que não é UTF-8 no código conferido vira `\\udc..`."""
     try:
         with tempfile.NamedTemporaryFile(
-            "w", prefix=PREFIX, suffix=".json", delete=False, encoding="utf-8"
+            "w",
+            prefix=PREFIX,
+            suffix=suffix,
+            delete=False,
+            encoding="utf-8",
+            errors="backslashreplace",
+            newline="\n",
         ) as file:
             file.write(text)
     except OSError as error:
         raise CheckError(
-            f"não consegui gravar a revisão: {error.strerror}", TEMP_SOLUTION
+            f"não consegui gravar o resultado: {error.strerror}", TEMP_SOLUTION
         ) from None
     return Path(file.name)
-
-
-def finish_review(path: str, final_list: str) -> Path:
-    """Grava a lista final, com o mesmo id da revisão, e apaga a revisão."""
-    final_path = Path(path).with_suffix(".md")
-    try:
-        final_path.write_text(final_list, encoding="utf-8", newline="\n")
-    except OSError as error:
-        raise CheckError(
-            f"não consegui gravar {final_path}: {error.strerror}", TEMP_SOLUTION
-        ) from None
-    _delete(Path(path))
-    return final_path
 
 
 def _delete_old_files() -> None:

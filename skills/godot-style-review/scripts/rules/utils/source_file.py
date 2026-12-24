@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from dataclasses import dataclass
 
+from findings import Place
 from parser import (
     TAB_WIDTH,
     Declaration,
@@ -31,7 +32,8 @@ class ClassScope:
     members: list[Declaration]
     owner: Declaration | None  # declaração da classe interna; None na classe do arquivo
     inherited: set[str]  # métodos que a classe herda de outros scripts do projeto
-    engine_class: str | None  # a do Godot que ela estende; None quando não dá para saber
+    engine_class: str | None  # a do Godot que ela estende, como em `Project.engine_class`
+    extends_line: int  # 0 quando ela não tem `extends`
 
     @property
     def functions(self) -> list[Declaration]:
@@ -66,6 +68,20 @@ class SourceFile:
     def class_scopes(self) -> Iterator[ClassScope]:
         """A classe do arquivo e, depois, cada classe interna."""
         yield from self._class_scopes(self.members, None)
+
+    def place(self, first: int, last: int) -> Place:
+        """Um trecho deste arquivo, sem passar do começo nem do fim dele."""
+        return Place(self.path, max(first, 1), min(last, len(self.script.lines)))
+
+    def place_around(self, statement: Statement) -> Place:
+        """A função em que a instrução está ou, fora de uma, só a instrução."""
+        around: Statement | None = statement
+        while around is not None:
+            declaration = self.declaration(around)
+            if declaration is not None and declaration.kind == "func":
+                return self.place(around.line, around.end_line)
+            around = around.parent
+        return self.place(statement.line, statement.end_line)
 
     def header_colon(self, statement: Statement) -> int | None:
         """Posição do `:` que abre o bloco da instrução, se ela for do tipo que tem bloco."""
@@ -108,7 +124,9 @@ class SourceFile:
         body = owner.statement.children if owner else self.script.root
         header = [owner.statement, *body[:1]] if owner else body
         inherited = self.project.inherited_methods(self.path, owner)
-        yield ClassScope(members, owner, inherited, self.project.engine_class(self.path, header))
+        engine_class = self.project.engine_class(self.path, header)
+        extends_line = self.project.extends_line(header)
+        yield ClassScope(members, owner, inherited, engine_class, extends_line)
         for member in members:
             if member.kind == "class":
                 yield from self._class_scopes(read_declarations(member.statement.children), member)

@@ -46,7 +46,7 @@ Para só gravar, sem revisar, use `--config-only`. Sem nenhum `nome=valor`, ele 
 
 - **Vale até mudar de novo:** uma regra desligada só volta com `on`.
 - **Vale para todos no projeto:** a configuração fica no `godot-style-review.json`, ao lado do `project.godot`. Faça o commit dele. A skill não faz.
-- **Nome da regra:** aparece entre colchetes em cada resultado, depois da seção. Em `[Numbers: omitted-zero]`, é `omitted-zero`. Um nome errado mostra todos os que existem.
+- **Nome da regra:** aparece entre colchetes em cada resultado, depois da seção. Em `[Numbers: omitted-zero]`, é `omitted-zero`. Um nome errado mostra todos os que existem. Se o arquivo tiver um nome que a sua versão da skill não conhece, ela avisa e o ignora.
 
 O fim do resultado diz quais regras estão desligadas.
 
@@ -78,7 +78,7 @@ O código fica em [scripts/](skills/godot-style-review/scripts), e os documentos
 | --- | --- |
 | `godot_style_review.py` | O comando: lê os parâmetros e chama o resto. Comece a ler por aqui. |
 | `report.py` | Monta a lista em markdown, com as linhas e as seções do guia, e aplica as respostas. |
-| `saved_review.py` | Guarda o resultado do `--reviews` num arquivo e o lê no `--answers`, que assim não confere tudo de novo. Cada execução tem os seus arquivos. |
+| `saved_review.py` | Guarda o resultado do `--reviews` num arquivo e o lê no `--answers`, que assim não confere tudo de novo. Guarda também a lista final. Cada execução tem os seus arquivos. |
 | `config.py` | Lê, muda e grava a configuração do projeto. |
 | `linter.py` | Roda as regras nas mudanças da branch. |
 | `rule_index.py` | O índice: uma linha para cada regra, com o método que a confere. O programa só confere as regras por ele. |

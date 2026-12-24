@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from findings import Findings, Rule
-from parser import Declaration, Variable, read_variable
+from parser import Declaration, Statement, Variable, read_variable
 from rules.utils.source_file import SourceFile
 from rules.utils.value_types import literal_type, type_text, written_type
 
@@ -31,19 +31,22 @@ def check(file: SourceFile, findings: Findings) -> None:
         if variable.assignment is None:
             continue
         if variable.assignment.text == ":=":
-            _check_inferred(variable, findings)
+            _check_inferred(file, statement, variable, findings)
         else:
             _check_declared(file, variable, declaration, findings)
 
 
-def _check_inferred(variable: Variable, findings: Findings) -> None:
+def _check_inferred(
+    file: SourceFile, statement: Statement, variable: Variable, findings: Findings
+) -> None:
     name = variable.name
     written, is_certain, _ = written_type(variable.value)
     declare = f"declare o tipo, como em `var {name.text}: Tipo = ...`"
     if not is_certain:
         question = f"o valor de `{name.text}` mostra o tipo dela?"
         problem = f"`{name.text}` usa `:=`, mas o valor não mostra o tipo dela"
-        findings.review(UNCLEAR_TYPE, name.line, question, problem, declare)
+        places = (file.place(statement.line, statement.tokens[-1].end_line),)
+        findings.review(UNCLEAR_TYPE, name.line, question, problem, declare, places=places)
     elif written is None:
         message = f"`{name.text}` usa `:=`, mas o tipo não aparece no valor"
         literal = literal_type(variable.value)

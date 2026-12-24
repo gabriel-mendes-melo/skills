@@ -6,7 +6,7 @@ import unittest
 
 from support import AllRulesTestCase, GitTestCase
 
-from findings import REQUIRED, REVIEW, CheckError
+from findings import REQUIRED, REVIEW, CheckError, Place
 from git import Repository
 from linter import check_custom_rules, check_texts
 
@@ -91,6 +91,28 @@ class DeadCodeTest(AllRulesTestCase):
         for parent in ("AddonButton", "Addon.Button", "'missing.gd'"):
             self.assert_found(f"extends {parent}\n" + pressed, (2, REVIEW))
             self.assert_found(f"extends {parent}\nfunc _process(a):\n\tpass\n")
+        # Com a classe conhecida, só valem os métodos dela.
+        for name in ("_process", "_draw"):
+            self.assert_found(f"extends Resource\nfunc {name}():\n\tpass\n", (2, REQUIRED))
+        self.assert_found("extends Resource\nfunc _to_string():\n\tpass\n")
+        # Um método que só uma classe rara do Godot tem.
+        rare = "\nfunc _export_project():\n\tpass\n"
+        self.assert_found("extends AddonExport" + rare, (2, REVIEW))
+        self.assert_found("extends Node" + rare, (2, REQUIRED))
+
+    def test_asks_about_the_engine_and_the_uses_together(self):
+        texts = {
+            "a.gd": "extends AddonButton\nfunc _pressed():\n\tpass\n",
+            "b.gd": "extends Node\nfunc _pressed():\n\tpass\n" + in_ready("foo()._pressed()"),
+        }
+        finding = check_texts(texts, {})["a.gd"][0]
+        self.assertEqual(
+            "a função `_pressed` sobrescreve um método do Godot ou é chamada em algum destes "
+            "lugares: `b.gd:5`?",
+            finding.message,
+        )
+        self.assertIn(Place("b.gd", 4, 5), finding.places)
+        self.assertIn(Place("a.gd", 1, 1), finding.places)
 
     def test_inheritance(self):
         base = "class_name Base\nfunc a():\n\tpass\nvar b = 1\n"

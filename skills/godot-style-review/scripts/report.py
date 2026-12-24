@@ -10,17 +10,20 @@ from urllib.parse import quote
 
 from config import LIMITS, MAX_PROBLEMS, MAX_QUESTIONS, Config
 from findings import (
-    READ_NOTHING,
-    READ_SPAN,
     RECOMMENDED,
     REQUIRED,
     REVIEW,
     CheckError,
     Finding,
+    Place,
     Result,
 )
-from project import godot_version
+from project import godot_version, read_text
 from rule_index import CUSTOM_RULES, OFFICIAL_STYLE_GUIDE
+
+# Um item com mais linhas que isto só diz onde ler, em vez de mostrar o código.
+MAX_EXCERPT_LINES = 120
+MAX_EXCERPT_WIDTH = 200
 
 ANSWERS = ("sim", "não", "dúvida")
 LEVELS = (REQUIRED, RECOMMENDED, REVIEW)
@@ -56,8 +59,10 @@ class Report:
             f"--- seção do guia: {title} ---\n\n{section}\n\n--- fim da seção ---\n\n"
             for title, section in sections.items()
         )
+        shown: set[Place] = set()
         for number, result in enumerate(reviews, 1):
-            text += f"{number}. {self._result_text(result, for_agent=True)}\n"
+            code = self._code(result[1].places, shown)
+            text += f"{number}. {self._result_text(result, code)}\n"
         return f"{text}{len(reviews)} {REVIEW}\n"
 
     def full(self) -> str:
@@ -98,35 +103,53 @@ class Report:
         items = enumerate(results, start)
         return header + "".join(f"{i}. {self._result_text(result)}\n" for i, result in items)
 
-    def _result_text(self, result: Result, for_agent: bool = False) -> str:
-        """Um resultado em markdown, sem o número. `for_agent` mostra o que ler para responder."""
+    def has_reviews(self) -> bool:
+        return any(finding.level == REVIEW for _, finding in self.results)
+
+    def _result_text(self, result: Result, code: list[str] | None = None) -> str:
+        """Um resultado em markdown, sem o número. `code` é o de quem vai responder à pergunta."""
         path, finding = result
         rule = f"[{finding.rule.section}: {finding.rule.id}]"
         lines = [self._place(path, finding)]
         if finding.problem:
             lines.append(f"{finding.level}: {finding.message}")
-            if for_agent:
-                lines.append(f"leia: {self._reads(path, finding)}")
+            lines += code or []
             lines.append(f"se não: {finding.problem} {rule}")
         else:
             lines.append(f"{finding.level}: {finding.message} {rule}")
         lines.append(f"solução: {finding.solution}")
         if finding.rule.quote:
             place = self.places[finding.rule.quote]
-            section = f", seção {place.title}" if for_agent else ""
+            section = f", seção {place.title}" if code is not None else ""
             lines.append(f"guia: {place.link}{section}")
         return "\n   - ".join(lines) + "\n"
 
-    def _reads(self, path: str, finding: Finding) -> str:
-        """O que ler para responder à pergunta."""
-        places = [self._file(other) for other in finding.other_files]
-        if finding.reads == READ_SPAN:
-            first, last = finding.span
-            lines = f"linha {first}" if first == last else f"linhas {first} a {last}"
-            places.insert(0, f"{self._file(path)}, {lines}")
-        elif finding.reads != READ_NOTHING:
-            places.insert(0, self._file(path))
-        return "; ".join(places) or "nada"
+    def _code(self, places: tuple[Place, ...], shown: set[Place]) -> list[str]:
+        """O código para responder a uma pergunta. `shown` são os trechos dos itens anteriores."""
+        places = _joined(places)
+        size = sum(place.last - place.first + 1 for place in places if place not in shown)
+        lines = []
+        for place in places:
+            numbers = f"linhas {place.first} a {place.last}"
+            if place.first == place.last:
+                numbers = f"linha {place.first}"
+            where = f"{self._file(place.path)}, {numbers}"
+            if place in shown:
+                lines.append(f"trecho: {where}, já mostrado acima")
+            elif size > MAX_EXCERPT_LINES:
+                lines.append(f"leia: {where}")
+            else:
+                shown.add(place)
+                lines.append(f"trecho: {where}\n{self._excerpt(place)}")
+        return lines
+
+    def _excerpt(self, place: Place) -> str:
+        """As linhas do trecho, com os números delas."""
+        text = read_text(self.root, place.path).split("\n")[place.first - 1 : place.last]
+        return "\n".join(
+            f"     {number}| {line.rstrip()[:MAX_EXCERPT_WIDTH]}"
+            for number, line in enumerate(text, place.first)
+        )
 
     def _file(self, path: str) -> str:
         # O caminho parte da pasta atual para o link abrir a partir dela.
@@ -166,7 +189,19 @@ class Report:
 
 
 def markdown_link(text: str, target: str) -> str:
-    return f"[{text}]({quote(target, safe='/:#')})"
+    return f"[{text}]({quote(target, safe='/:#', errors='surrogateescape')})"
+
+
+def _joined(places: tuple[Place, ...]) -> list[Place]:
+    """Os trechos em ordem, com os que se tocam no mesmo arquivo juntos num só."""
+    joined: list[Place] = []
+    for place in sorted(places):
+        last = joined[-1] if joined else None
+        if last is not None and last.path == place.path and place.first <= last.last + 1:
+            joined[-1] = Place(last.path, last.first, max(last.last, place.last))
+        else:
+            joined.append(place)
+    return joined
 
 
 def _by_level(results: list[Result]) -> list[Result]:
@@ -194,11 +229,24 @@ def _read_answers(texts: list[str], total: int) -> dict[int, str]:
 
 # --- O texto do guia: a versão, o arquivo e a linha de cada trecho citado pelas regras ---
 
-GUIDE_VERSION = (4, 8)
 REFERENCES_PATH = Path(__file__).resolve().parent.parent / "references"
-GUIDE_PATH = REFERENCES_PATH / f"{GUIDE_VERSION[0]}.{GUIDE_VERSION[1]}.rst"
+
+
+def _latest_guide() -> tuple[tuple[int, int], Path]:
+    """A versão, que é o nome do arquivo, e o caminho do guia mais novo da pasta."""
+    guides = [
+        ((int(name.group(1)), int(name.group(2))), path)
+        for path in REFERENCES_PATH.glob("*.rst")
+        if (name := re.fullmatch(r"(\d+)\.(\d+)", path.stem))
+    ]
+    # Sem nenhum, o `guide_places` mostra o erro.
+    return max(guides, default=((0, 0), REFERENCES_PATH / "guia.rst"))
+
+
+GUIDE_VERSION, GUIDE_PATH = _latest_guide()
 GUIDE_URL = (
-    "https://docs.godotengine.org/en/4.8/tutorials/scripting/gdscript/gdscript_styleguide.html"
+    f"https://docs.godotengine.org/en/{GUIDE_VERSION[0]}.{GUIDE_VERSION[1]}"
+    "/tutorials/scripting/gdscript/gdscript_styleguide.html"
 )
 
 

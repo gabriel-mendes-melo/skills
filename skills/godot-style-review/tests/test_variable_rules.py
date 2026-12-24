@@ -18,6 +18,21 @@ class VariablesTest(RuleTestCase):
         found = [f for f in check(code, others=others) if f.rule.id == "member-variable"]
         self.assertTrue(found[0].message.endswith("? O nome também aparece em `b.gd`"))
 
+    def test_member_variable_that_the_code_answers(self):
+        rule = "member-variable"
+        for lines in (["a += 1"], ["if a > 1:", "\ta = 0"], ["a = a + 1"], ["self.a -= 1"]):
+            self.assert_found(rule, "var a = 0\n\n\n" + in_function(*lines))
+        self.assert_found(rule, "var a = 0\n\n\n" + in_function("if b:", "\ta = 1"), (1, REVIEW))
+        constant = "var a = 5\n\n\n" + in_function("print(a)")
+        self.assert_found(rule, constant, (1, REQUIRED))
+        for unclear in (
+            constant + '\n\nfunc _g():\n\tset("a", 1)\n',
+            constant.replace("5", "[]"),
+            constant.replace("5", "5: set = _set_a"),
+        ):
+            self.assert_found(rule, unclear, (1, REVIEW))
+        self.assert_found(rule, constant, (1, REVIEW), others={"b.tres": 'a = 1\n'})
+
     def test_local_variables(self):
         rule = "local-variable"
         for fixed in ("var a := 3", "var a: int", 'var a := ["b", -1, null]'):

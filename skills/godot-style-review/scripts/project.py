@@ -43,7 +43,8 @@ def godot_version(root: Path) -> tuple[int, int] | None:
 
 
 def is_code(path: str) -> bool:
-    return path.endswith((".gd", ".tscn"))
+    """Arquivos que podem usar um nome do projeto."""
+    return path.endswith((".gd", ".cs", ".tscn", ".tres"))
 
 
 def read_text(root: Path, path: str) -> str:
@@ -97,13 +98,14 @@ class Project:
 
     words: dict[str, set[str]]  # caminho -> nomes que aparecem no arquivo
     script_uids: dict[str, str]  # uid:// -> caminho do script
-    texts: dict[str, str]  # caminho -> conteúdo de cada arquivo .gd
+    texts: dict[str, str]  # caminho -> conteúdo de cada arquivo de código
 
     def __post_init__(self) -> None:
         self._scripts: dict[str, Script | None] = {}
         self.class_paths = {
             name: path
             for path, text in self.texts.items()
+            if path.endswith(".gd")
             for name in re.findall(r"^(?:@.*[ \t])?class_name[ \t]+(\w+)", text, re.M)
         }
 
@@ -112,6 +114,15 @@ class Project:
 
     def other_files_with(self, name: str, path: str) -> list[str]:
         return sorted(p for p, words in self.words.items() if p != path and name in words)
+
+    def lines_with(self, name: str, path: str) -> list[int]:
+        """As linhas do arquivo em que o nome aparece, sem as que são só um comentário."""
+        pattern = re.compile(rf"\b{re.escape(name)}\b")
+        return [
+            number
+            for number, line in enumerate(self.texts[path].split("\n"), 1)
+            if pattern.search(line) and not line.lstrip().startswith("#")
+        ]
 
     def inherited_methods(self, path: str, owner: Declaration | None) -> set[str]:
         """Métodos que a classe herda de outros scripts do projeto."""
@@ -136,7 +147,8 @@ class Project:
     def engine_class(self, path: str, statements: list[Statement]) -> str | None:
         """O nome da classe de fora do projeto que esta estende, direto ou por outras.
 
-        Em geral, é uma classe do Godot, mas pode ser a de um addon. None quando não dá para saber.
+        Em geral, é uma classe do Godot, mas pode ser a de uma extensão. Vazio quando não há
+        `extends`, e None quando não dá para saber.
         """
         seen = set()
         while (parent := self.parent(path, statements)) is not None:
@@ -146,9 +158,14 @@ class Project:
             seen.add(id(body))
         reference = self._extends_tokens(statements)
         if not reference:
-            return "RefCounted"  # a classe mãe de quem não tem `extends`
+            return ""
         is_name = reference[0].kind == "name" and not self._is_compound(reference)
         return reference[0].text if is_name else None
+
+    def extends_line(self, statements: list[Statement]) -> int:
+        """A linha do `extends` da classe. 0 quando ela não tem um."""
+        reference = self._extends_tokens(statements)
+        return reference[0].line if reference else 0
 
     def script(self, path: str) -> Script | None:
         if path not in self._scripts:

@@ -75,6 +75,21 @@ class FormattingTest(RuleTestCase):
         self.assert_found("region-space", "#region A\n#endregion\n")
         self.assert_found("region-space", "# regional text here\n")
 
+    def test_comment_content(self):
+        rule = "comment-content"
+        for text in ("Movement", "Signals:", "player is dead", "if possible", "a, b", "-----"):
+            self.assert_found(rule, f"# {text}\n")
+        for code in ("print(1)", "a = 1", "if a:", "return a", "var a", "pass"):
+            self.assert_found(rule, f"# {code}\n", (1, REVIEW))
+        for code in ("print(1)", "a.b = 1", "if a:", "pass", "var a := [\n#\t1,\n#]", "-----"):
+            self.assert_found(rule, f"#{code}\n")
+        for code in ("signal foo", "extends Node", "FOO,", "var a setget b", "export var a"):
+            self.assert_found(rule, f"#{code}\n", (1, REVIEW))
+        self.assert_found(rule, "#This moves the player.\n#Always.\n", (1, REQUIRED))
+        self.assert_found(rule, "#TODO\n", (1, REVIEW))
+        # Um texto dentro de código desativado não é um comentário.
+        self.assert_found(rule, '#var a = """\n#some long text\n#"""\n', (1, REVIEW))
+
     def test_spaces(self):
         for value in ("[ 4, 5 ]", "[4, 5 ]"):
             self.assert_found("array-spaces", f"var a = {value}\n", (1, RECOMMENDED))

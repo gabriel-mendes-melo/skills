@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import re
 
-from findings import READ_NOTHING, Findings, Rule
+from findings import Findings, Rule
 from parser import Statement, Token, Variable
+from rules.utils.engine_methods import is_node
 from rules.utils.name_format import (
     CONSTANT_CASE,
     PASCAL_CASE,
@@ -15,6 +16,7 @@ from rules.utils.name_format import (
 )
 from rules.utils.source_file import SourceFile
 from rules.utils.value_types import is_type
+from rules.utils.words import is_acronym, is_past, is_singular
 
 CLASSES_SECTION = "Classes and nodes"
 FUNCTIONS_SECTION = "Functions and variables"
@@ -54,10 +56,15 @@ def check(file: SourceFile, findings: Findings) -> None:
         for statement in file.statements
         for variable in file.variables(statement)
     )
+    engine_classes = {
+        id(scope.owner.statement) if scope.owner else None: scope.engine_class
+        for scope in file.class_scopes()
+    }
     for statement in file.statements:
         _check_variables(file, statement, findings)
         _check_declared_names(statement, findings)
-        _check_node_names(statement.tokens, declares_name, findings)
+        in_node = is_node(engine_classes.get(_class_id(statement, engine_classes)))
+        _check_node_names(file, statement, declares_name, in_node, findings)
     for group in file.all_groups():
         if group.kind == "enum":
             for start, end in group.items():
@@ -97,10 +104,12 @@ def _is_all_caps(name: str) -> bool:
 
 
 def _ask_about_acronym(rule: Rule, name: str, line: int, findings: Findings) -> None:
+    if is_acronym(name):
+        return
     question = f"`{name}` é uma sigla?"
     problem = f"`{name}` está todo em maiúsculas, mas não é uma sigla"
     solution = f"renomeie para `{to_pascal_case(name)}`"
-    findings.review(rule, line, question, problem, solution, reads=READ_NOTHING)
+    findings.review(rule, line, question, problem, solution)
 
 
 def _check_declared_names(statement: Statement, findings: Findings) -> None:
@@ -114,20 +123,20 @@ def _check_declared_names(statement: Statement, findings: Findings) -> None:
             _check_name(CLASS_NAME, name, PASCAL_CASE, "da classe", findings)
         elif keyword.text == "signal":
             _check_name(SIGNAL_NAME, name, SNAKE_CASE, "do sinal", findings)
+            if is_past(name.text):
+                continue
             question = f"o sinal `{name.text}` está no passado?"
             problem = f"o sinal `{name.text}` não está no passado"
             solution = "troque por um nome no passado"
-            findings.review(
-                SIGNAL_TENSE, name.line, question, problem, solution, reads=READ_NOTHING
-            )
+            findings.review(SIGNAL_TENSE, name.line, question, problem, solution)
         elif keyword.text == "enum":
             _check_name(ENUM_NAME, name, PASCAL_CASE, "do enum", findings)
+            if is_singular(name.text):
+                continue
             question = f"o nome do enum `{name.text}` está no singular?"
             problem = f"o nome do enum `{name.text}` não está no singular"
             solution = "troque por um nome no singular"
-            findings.review(
-                ENUM_SINGULAR, name.line, question, problem, solution, reads=READ_NOTHING
-            )
+            findings.review(ENUM_SINGULAR, name.line, question, problem, solution)
 
 
 # Variáveis e constantes
@@ -174,8 +183,26 @@ def _is_type_path(value: list[Token]) -> bool:
 # Nós
 
 
-def _check_node_names(tokens: list[Token], declares_name: bool, findings: Findings) -> None:
-    """Confere `name = "..."` e `set_name("...")`. O alvo pode não ser um nó."""
+def _class_id(statement: Statement, classes: dict[int | None, str | None]) -> int | None:
+    """A chave da classe em que a instrução está. None na classe do arquivo."""
+    parent = statement.parent
+    while parent is not None and id(parent) not in classes:
+        parent = parent.parent
+    return id(parent) if parent is not None else None
+
+
+def _check_node_names(
+    file: SourceFile,
+    statement: Statement,
+    declares_name: bool,
+    in_node: bool | None,
+    findings: Findings,
+) -> None:
+    """Confere `name = "..."` e `set_name("...")`. O alvo pode não ser um nó.
+
+    `in_node` diz se a classe em que a instrução está é um nó, como em `is_node`.
+    """
+    tokens = statement.tokens
     for i, token in enumerate(tokens[:-2]):
         value = tokens[i + 2]
         if token.kind != "name" or value.kind != "string":
@@ -191,6 +218,18 @@ def _check_node_names(tokens: list[Token], declares_name: bool, findings: Findin
         is_call = is_call and i + 3 < len(tokens) and tokens[i + 3].text == ")"
         text = value.text.lstrip("r&^").strip("\"'")
         if (is_assignment or is_call) and text and not PASCAL_CASE.matches(text):
+            before = [t.text for t in tokens[:i]]
+            on_self = before == ["self", "."] or (not before and not declares_name)
+            if on_self and in_node is False:
+                continue
+            if on_self and in_node:
+                message = f"o nome do nó `{text}` não está em PascalCase"
+                findings.required(NODE_NAME, value.line, message, PASCAL_CASE.renaming(text))
+                continue
             question = f"`{text}` é o nome de outra coisa, e não de um nó?"
             problem = f"o nome do nó `{text}` não está em PascalCase"
-            findings.review(NODE_NAME, value.line, question, problem, PASCAL_CASE.renaming(text))
+            places = (file.place_around(statement),)
+            solution = PASCAL_CASE.renaming(text)
+            findings.review(
+                NODE_NAME, value.line, question, problem, solution, places=places
+            )

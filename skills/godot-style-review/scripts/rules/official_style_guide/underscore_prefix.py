@@ -42,12 +42,16 @@ def _check_private(
     file: SourceFile, scope: ClassScope, member: Declaration, findings: Findings
 ) -> None:
     name = member.name.text
+    if name in scope.inherited:
+        return  # o nome é o da classe mãe
     if file.project.is_used_outside(name, file.path):
         return
     if scope.owner is not None and _is_used_outside_class(file, name, scope.owner):
         return
     message = f"nenhum outro arquivo usa `{name}`, mas o nome não tem `_` no começo"
-    findings.required(PRIVATE_NAME, member.line, message, f"renomeie para `_{name}`")
+    # O guia não diz como saber o que é privado: um nome público pode só não ter uso ainda.
+    solution = f"se for só de uso interno, renomeie para `_{name}`"
+    findings.recommended(PRIVATE_NAME, member.line, message, solution)
 
 
 def _is_used_outside_class(file: SourceFile, name: str, owner: Declaration) -> bool:

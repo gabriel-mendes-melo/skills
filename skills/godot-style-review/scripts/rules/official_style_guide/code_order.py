@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from findings import Findings, Rule
+from findings import Findings, Place, Rule
 from parser import Declaration
 from rules.utils.engine_methods import is_engine_method
 from rules.utils.source_file import ClassScope, SourceFile
@@ -54,7 +54,7 @@ GROUPS = {
 
 def check(file: SourceFile, findings: Findings) -> None:
     for scope in file.class_scopes():
-        _OrderChecker(scope, findings).check()
+        _OrderChecker(file.path, scope, findings).check()
         _check_public_first(scope, findings)
 
 
@@ -114,7 +114,8 @@ class _Position:
 class _OrderChecker:
     """Percorre os membros de uma classe e lembra o que já passou."""
 
-    def __init__(self, scope: ClassScope, findings: Findings):
+    def __init__(self, path: str, scope: ClassScope, findings: Findings):
+        self.path = path
         self.scope = scope
         self.members = scope.members
         self.findings = findings
@@ -200,7 +201,12 @@ class _OrderChecker:
             question = f"`{name}` é um método do projeto, e não do Godot?"
             problem = f"`{name}` é um método do Godot e vem depois de `{latest.name}`"
             solution = f"mova-o para antes de {latest.label}"
-            self.findings.review(ORDER_UNCLEAR, member.line, question, problem, solution)
+            extends = Place(self.path, self.scope.extends_line, self.scope.extends_line)
+            method = Place(self.path, member.statement.line, member.statement.end_line)
+            places = (extends, method)
+            self.findings.review(
+                ORDER_UNCLEAR, member.line, question, problem, solution, places=places
+            )
 
     def _check_enter_tree(self, member: Declaration) -> None:
         latest = self.latest

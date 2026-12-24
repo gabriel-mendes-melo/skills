@@ -2,6 +2,11 @@
 
 Cada regra é um arquivo da pasta [rules/custom_rules](../scripts/rules/custom_rules). Cada mudança numa regra ganha uma entrada aqui.
 
+### 24-12-2026 — A `dead-code` não manda mais apagar o que pode ser do Godot (1.6.0)
+- Quando não dá para saber de que classe o código vem, a pergunta sobre os usos duvidosos também diz que o método pode ser do Godot. Antes, um `não` mandava apagar o método.
+- A lista de métodos do Godot, nesse caso, passa a ter os de todas as classes da tabela.
+- Com a classe conhecida, só valem os métodos dela: um `_process` num `Resource` é código morto.
+
 ### 24-12-2026 — A `dead-code` reconhece os métodos do Godot (1.5.0)
 Para um método como `_pressed`, a regra perguntava se ele era do Godot. Agora ela consulta uma tabela das classes do Godot e só pergunta quando não dá para saber de que classe o código vem.
 

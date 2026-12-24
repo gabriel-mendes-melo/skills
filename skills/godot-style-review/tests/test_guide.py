@@ -7,7 +7,7 @@ import unittest
 
 from support import AllRulesTestCase, check
 
-from findings import REVIEW
+from findings import RECOMMENDED, REQUIRED
 from report import GUIDE_PATH, guide_places
 from rule_index import OFFICIAL_STYLE_GUIDE
 from rules.utils.name_format import to_snake_case
@@ -35,7 +35,12 @@ class GuideExamplesTest(AllRulesTestCase):
                     self.assertTrue(found, "nada acusado num exemplo ruim")
                     continue
                 # Sozinho, um exemplo não tem outro arquivo que use os nomes públicos dele.
-                rules = {f.rule.id for f in found if f.level != REVIEW} - {"private-name"}
+                rules = {
+                    f.rule.id
+                    for f in found
+                    if f.level == REQUIRED
+                    or (f.level == RECOMMENDED and f.rule.id != "private-name")
+                }
                 expected = {rule for title, rule in EXPECTED_IN_GUIDE if title == section}
                 self.assertLessEqual(rules, expected)
         self.assertGreater(count, 0)

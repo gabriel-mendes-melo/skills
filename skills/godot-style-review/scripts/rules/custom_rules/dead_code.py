@@ -10,13 +10,16 @@
 
 from __future__ import annotations
 
-from findings import Findings, Rule
+from findings import Findings, Place, Rule
 from parser import Declaration
 from project import ADDONS
 from rules.utils.engine_methods import is_engine_method
 from rules.utils.name_usage import ProjectClass, Usage, Use
 
 DEAD_CODE = Rule("dead-code", "Regras personalizadas")
+
+# Quantas linhas mostrar antes e depois de um uso que talvez seja do membro.
+LINES_AROUND = 10
 
 # Como chamar cada tipo de membro e o que precisa acontecer com ele para não ser código morto.
 KINDS = {
@@ -46,13 +49,20 @@ def _check_member(
     name = member.name.text
     kind, action = KINDS[member.kind]
     what = f"{kind} `{name}`"
+    may_be_from_engine = member.kind == "func" and _is_from_engine(usage, scope, name) is None
+    places = [Place(scope.path, member.line, member.line)]
+    if may_be_from_engine:
+        extends = usage.project.extends_line(scope.header)
+        places.append(Place(scope.path, extends, extends))
     if doubts:
+        places += [_place_around(use) for use in doubts]
         question = f"{what} é {action} em algum destes lugares: {_places(doubts)}?"
-        others = tuple(sorted({use.path for use in doubts} - {scope.path}))
-        _ask_if_dead(findings, member.line, what, action, question, others)
-    elif member.kind == "func" and _is_from_engine(usage, scope, name) is None:
+        if may_be_from_engine:
+            question = f"{what} sobrescreve um método do Godot ou {question.removeprefix(what)[1:]}"
+        _ask_if_dead(findings, member.line, what, action, question, places)
+    elif may_be_from_engine:
         question = f"`{name}` sobrescreve um método do Godot?"
-        _ask_if_dead(findings, member.line, what, action, question)
+        _ask_if_dead(findings, member.line, what, action, question, places)
     else:
         _add_dead(findings, member.line, what, action)
 
@@ -67,11 +77,20 @@ def _ask_if_dead(
     what: str,
     action: str,
     question: str,
-    other_files: tuple[str, ...] = (),
+    places: list[Place],
 ) -> None:
     problem = f"{what} nunca é {action}"
     solution = f"apague {what}"
-    findings.review(DEAD_CODE, line, question, problem, solution, other_files=other_files)
+    findings.review(DEAD_CODE, line, question, problem, solution, places=tuple(places))
+
+
+def _place_around(use: Use) -> Place:
+    """O uso e o que está perto dele no mesmo membro, para saber de quem é o nome."""
+    if use.member is None:
+        return Place(use.path, use.line, use.line)
+    around = use.member.statement
+    first = max(around.line, use.line - LINES_AROUND)
+    return Place(use.path, first, min(around.end_line, use.line + LINES_AROUND))
 
 
 def _places(uses: list[Use]) -> str:

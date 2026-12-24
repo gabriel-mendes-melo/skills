@@ -11,9 +11,10 @@ Uso, dentro da pasta de um projeto Godot:
     python godot_style_review.py --config-only quotes=off muda a configuração, mostra-a e para
     python godot_style_review.py --config-only            só mostra a configuração
     python godot_style_review.py --reviews                mostra só os `a revisar`
-        e guarda o resultado inteiro no arquivo da linha `revisão:`
+        e guarda o resultado inteiro no arquivo da linha `revisão:`; sem nenhum `a revisar`,
+        já mostra a lista final
     python godot_style_review.py --answers <arquivo> 1=sim 2=não 3=dúvida
-        grava a lista final a partir desse arquivo, já com as respostas aos `a revisar`
+        mostra a lista final a partir desse arquivo, já com as respostas aos `a revisar`
 
 A configuração fica gravada no godot-style-review.json, ao lado do project.godot, e vale até mudar
 de novo. O --config e o --config-only aceitam vários nome=valor:
@@ -54,7 +55,7 @@ diz quantos ficaram de fora pelos limites, e outra linha, quais regras estão de
 
 O `--answers` não confere nada de novo: o código e a configuração que valem são os do `--reviews`.
 Nele, "sim" tira o item da lista, "não" o troca por `obrigatório` e "dúvida" o mantém. A
-lista final fica num arquivo da pasta temporária do sistema, e a saída mostra o caminho dele.
+lista final também fica num arquivo da pasta temporária do sistema, o da linha `lista final:`.
 
 Cada execução tem os seus arquivos, com um id próprio, e várias podem rodar ao mesmo tempo no mesmo
 projeto. O `--answers` apaga o arquivo da revisão, e o `--reviews`, o que sobrou há mais de 1 dia.
@@ -71,32 +72,40 @@ if sys.version_info < (3, 11):
     sys.exit("erro: o Python é antigo; instale o 3.11 ou mais novo, disponível como `python`")
 
 import argparse
+import contextlib
 import traceback
 from pathlib import Path
 
 # Sem isso, os imports abaixo criariam pastas `__pycache__` na skill.
 sys.dont_write_bytecode = True
 
-from config import BASE, FILE_NAME, Config, read_config, write_config
+from config import BASE, FILE_NAME, Config, config_lock, read_config, write_config
 from findings import REQUIRED, CheckError, Result
 from git import Repository
 from linter import check_custom_rules, check_official_style_guide
 from project import find_project_root
 from report import Report, markdown_link, version_warning
 from rule_index import CUSTOM_RULES, OFFICIAL_STYLE_GUIDE
-from saved_review import SavedReview, finish_review, load_review, save_review
+from saved_review import (
+    SavedReview,
+    finish_review,
+    load_review,
+    save_final_list,
+    save_review,
+)
 
 
 def main() -> int:
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+    saved_config = ""
     try:
         arguments = read_arguments()
         if arguments.answers:
             return answer_review(*arguments.answers)
         root = find_project_root(Path.cwd())
-        config = read_config(root)
-        header = change_config(root, config, arguments.config or arguments.config_only or [])
+        config, saved_config = change_config(root, arguments.config or arguments.config_only or [])
+        header = saved_config + config.unknown_warning()
         if arguments.config_only is not None:
             print(f"{header}{config.text()}", end="")
             return 0
@@ -110,6 +119,8 @@ def main() -> int:
             "quem mantém a skill, com o texto acima",
             file=sys.stderr,
         )
+    if saved_config:
+        print("Mesmo com o erro, a mudança na configuração foi gravada.", file=sys.stderr)
     return 2
 
 
@@ -157,17 +168,20 @@ def read_arguments() -> argparse.Namespace:
     return arguments
 
 
-def change_config(root: Path, config: Config, changes: list[str]) -> str:
-    """Aplica a configuração e grava as mudanças, se houver. Devolve o aviso de que gravou."""
-    before = config.changes()
-    config.update(changes)
-    config.apply()
-    if config.changes() == before:
-        return ""
-    if config.values[BASE] != before.get(BASE, ""):
-        find_starting_point(Repository(root), config)  # para com o erro se a branch não existir
-    write_config(root, config)
-    return f"configuração: gravada em {markdown_link(FILE_NAME, (root / FILE_NAME).as_posix())}\n\n"
+def change_config(root: Path, changes: list[str]) -> tuple[Config, str]:
+    """Lê e aplica a configuração. Grava as mudanças, se houver, e devolve o aviso de que gravou."""
+    with config_lock(root) if changes else contextlib.nullcontext():
+        config = read_config(root)
+        before = config.changes()
+        config.update(changes)
+        config.apply()
+        if config.changes() == before:
+            return config, ""
+        if config.values[BASE] != before.get(BASE, ""):
+            find_starting_point(Repository(root), config)  # para com o erro se ela não existir
+        write_config(root, config)
+    link = markdown_link(FILE_NAME, (root / FILE_NAME).as_posix())
+    return config, f"configuração: gravada em {link}\n\n"
 
 
 def review_branch(root: Path, config: Config, header: str, only_reviews: bool) -> int:
@@ -177,6 +191,9 @@ def review_branch(root: Path, config: Config, header: str, only_reviews: bool) -
     print(header, end="", flush=True)
     results = check_branch(Repository(root), config)
     report = Report(root, results, config)
+    if only_reviews and not report.has_reviews():
+        print(f"{report.full()}\n{final_list_line(save_final_list(header + report.full()))}")
+        return 0
     if only_reviews:
         path = save_review(SavedReview(root, config.changes(), header, results))
         print(f"{report.reviews()}\nrevisão: {path.as_posix()}")
@@ -186,15 +203,19 @@ def review_branch(root: Path, config: Config, header: str, only_reviews: bool) -
 
 
 def answer_review(path: str, *answers: str) -> int:
-    """Aplica as respostas à revisão guardada e grava a lista final."""
+    """Aplica as respostas à revisão guardada, grava a lista final e a mostra."""
     review = load_review(path)
     config = Config(review.config)
     config.apply()
     report = Report(review.root, review.results, config)
     report.answer(list(answers))
-    final_path = finish_review(path, review.header + report.full())
-    print(f"lista final: {markdown_link(final_path.name, final_path.as_posix())}")
+    final_list = review.header + report.full()
+    print(f"{final_list}\n{final_list_line(finish_review(path, final_list))}")
     return 0
+
+
+def final_list_line(path: Path) -> str:
+    return f"lista final: {markdown_link(path.name, path.as_posix())}"
 
 
 def check_branch(repository: Repository, config: Config) -> list[Result]:

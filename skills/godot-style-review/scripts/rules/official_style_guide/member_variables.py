@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
-from findings import Findings, Rule
-from parser import Declaration
+import re
+
+from findings import Findings, Place, Rule
+from parser import ASSIGNMENTS, Declaration, Statement, read_variable
 from rules.utils.source_file import SourceFile
+from rules.utils.value_types import literal_type
 
 # variável da classe usada num método só
 MEMBER_VARIABLE = Rule(
@@ -24,11 +27,18 @@ def check(file: SourceFile, findings: Findings) -> None:
             name = member.name.text
             users = [m for m in scope.members if m is not member and _uses(file, m, name)]
             if len(users) == 1 and users[0].kind == "func" and users[0].name:
-                _ask(file, member, users[0].name.text, findings)
+                _check_use(file, member, users[0], findings)
 
 
-def _ask(file: SourceFile, member: Declaration, user: str, findings: Findings) -> None:
-    name = member.name.text
+def _check_use(
+    file: SourceFile, member: Declaration, method: Declaration, findings: Findings
+) -> None:
+    """Confere a variável que só um método usa. Só pergunta quando o código não basta."""
+    name, user = member.name.text, method.name.text
+    uses = _find_uses(file, method, name)
+    is_written = any(_is_write(statement, i) for statement, i in uses)
+    if is_written and _reads_first(uses, name):
+        return  # o método lê o que a chamada anterior deixou
     question = f"o valor de `{name}` precisa sobreviver fora de `{user}`, o único método que a usa?"
     # A comparação é só pelo nome: em outro arquivo, ele pode ser de outra variável.
     others = file.project.other_files_with(name, file.path)
@@ -37,13 +47,58 @@ def _ask(file: SourceFile, member: Declaration, user: str, findings: Findings) -
         question += f" O nome também aparece em {places}"
     problem = f"só `{user}` usa `{name}`, e o valor não precisa sobreviver fora dele"
     solution = f"declare `{name}` dentro de `{user}`"
+    if not others and not is_written and _is_literal(member) and not _is_in_text(file, name):
+        message = f"só `{user}` usa `{name}`, e o valor nunca muda"
+        findings.required(MEMBER_VARIABLE, member.line, message, solution)
+        return
+    places = [file.place(member.line, member.statement.end_line), file.place_around(uses[0][0])]
+    places += [
+        Place(other, line, line)
+        for other in others
+        for line in file.project.lines_with(name, other)
+    ]
     findings.review(
-        MEMBER_VARIABLE, member.line, question, problem, solution, other_files=tuple(others)
+        MEMBER_VARIABLE, member.line, question, problem, solution, places=tuple(places)
     )
 
 
+def _is_literal(member: Declaration) -> bool:
+    """Diz se o valor inicial é um número, um texto ou um booleano escrito no código."""
+    tokens = member.statement.tokens
+    variable = read_variable(tokens, member.keyword_index + 1, len(tokens))
+    has_accessor = bool(variable.value) and variable.value[-1] is not tokens[-1]
+    return bool(literal_type(variable.value)) and not has_accessor
+
+
+def _is_in_text(file: SourceFile, name: str) -> bool:
+    """Diz se o nome aparece num texto, como em `tween_property(self, "speed", 1.0, 1.0)`."""
+    return any(
+        token.kind in ("string", "path") and re.search(rf"\b{re.escape(name)}\b", token.text)
+        for statement in file.statements
+        for token in statement.tokens
+    )
+
+
+def _is_write(statement: Statement, i: int) -> bool:
+    tokens = statement.tokens
+    return i + 1 < len(tokens) and tokens[i + 1].text in ASSIGNMENTS
+
+
+def _reads_first(uses: list[tuple[Statement, int]], name: str) -> bool:
+    """Diz se o primeiro uso lê o valor da variável, em vez de só o trocar."""
+    statement, i = uses[0]
+    if not _is_write(statement, i) or statement.tokens[i + 1].text != "=":
+        return True
+    return any(other is statement for other, _ in uses[1:])
+
+
 def _uses(file: SourceFile, user: Declaration, name: str) -> bool:
-    """Diz se o membro usa a variável da classe, e não uma local de mesmo nome."""
+    return bool(_find_uses(file, user, name))
+
+
+def _find_uses(file: SourceFile, user: Declaration, name: str) -> list[tuple[Statement, int]]:
+    """Onde o membro usa a variável da classe, e não uma local de mesmo nome."""
+    uses = []
     statements = [user.statement, *user.statement.walk()]
     is_shadowed = user.kind == "func" and any(
         variable.name.text == name for s in statements for variable in file.variables(s)
@@ -56,5 +111,5 @@ def _uses(file: SourceFile, user: Declaration, name: str) -> bool:
             after_dot = i > 0 and tokens[i - 1].text == "."
             on_self = after_dot and i > 1 and tokens[i - 2].text == "self"
             if on_self or (not after_dot and not is_shadowed):
-                return True
-    return False
+                uses.append((statement, i))
+    return uses

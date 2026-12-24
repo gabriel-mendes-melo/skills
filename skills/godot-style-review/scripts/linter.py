@@ -9,7 +9,7 @@ from git import Change, Repository, compare, keep_from_branch
 from parser import Script
 from project import ADDONS, Project, is_code, names_in, read_script, read_text, script_uids
 from rule_index import CUSTOM_RULES, OFFICIAL_STYLE_GUIDE
-from rules.utils.name_usage import SCENE_SUFFIXES, Usage
+from rules.utils.name_usage import Usage
 from rules.utils.source_file import SourceFile
 
 # --- Confere as regras do guia nas mudanças da branch ---
@@ -51,10 +51,14 @@ class _ProjectChecker:
 
     def _read_projects(self) -> None:
         """Lê o projeto como está agora e como era antes da branch."""
-        paths = [path for path in self.repository.files() if not path.startswith(ADDONS)]
-        code = {path: read_text(self.root, path) for path in paths if is_code(path)}
-        words = {path: names_in(path, text) for path, text in code.items()}
-        texts = {path: text for path, text in code.items() if path.endswith(".gd")}
+        paths = self.repository.files()
+        # Os addons só servem para saber o que uma classe do projeto herda deles.
+        texts = {path: read_text(self.root, path) for path in paths if is_code(path)}
+        words = {
+            path: names_in(path, text)
+            for path, text in texts.items()
+            if not path.startswith(ADDONS)
+        }
         uids = script_uids(self.root, paths)
         self.project = Project(words, uids, texts)
 
@@ -66,8 +70,7 @@ class _ProjectChecker:
             if change.old_path and is_code(change.old_path):
                 try:
                     old_text = self.repository.old_text(self.commit, change.old_path)
-                    if change.old_path.endswith(".gd"):
-                        old_texts[change.old_path] = old_text
+                    old_texts[change.old_path] = old_text
                     old_words[change.old_path] = names_in(change.old_path, old_text)
                 except CheckError:
                     old_words[change.old_path] = set()
@@ -110,14 +113,14 @@ def check_custom_rules(repository: Repository, commit: str) -> list[Result]:
     root = repository.root
     changes = {change.path: change for change in repository.changes(commit)}
     paths = repository.files()
-    texts = {path: read_text(root, path) for path in paths if _is_source(path)}
+    texts = {path: read_text(root, path) for path in paths if is_code(path)}
     for path in changes:
         if path.endswith(".gd") and not path.startswith(ADDONS):
             read_script(path, texts[path])  # para com o erro se a mudança não puder ser lida
 
     old_texts = {}
     for path in repository.files_at(commit):
-        if _is_source(path):
+        if is_code(path):
             is_same = path in texts and path not in changes
             old_texts[path] = texts[path] if is_same else repository.old_text(commit, path)
 
@@ -141,8 +144,3 @@ def check_custom_rules(repository: Repository, commit: str) -> list[Result]:
 def check_texts(texts: dict[str, str], uids: dict[str, str]) -> dict[str, list[Finding]]:
     """Todos os resultados de cada arquivo, sem olhar o que a branch mudou."""
     return CUSTOM_RULES.check_project(Usage(texts, uids))
-
-
-def _is_source(path: str) -> bool:
-    """Arquivos que podem usar um nome do projeto."""
-    return path.endswith((".gd", ".cs", *SCENE_SUFFIXES))

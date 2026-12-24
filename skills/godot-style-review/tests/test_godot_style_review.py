@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
@@ -9,6 +10,7 @@ import sys
 import tempfile
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import quote, unquote
 
@@ -69,8 +71,16 @@ class BranchTest(GitTestCase):
     def final_path(self, *answers: str) -> Path:
         result = self.run_script(arguments=("--answers", *answers))
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-        path = re.fullmatch(r"lista final: \[.+\]\((.+)\)\n", result.stdout).group(1)
-        return Path(unquote(path))
+        return self.saved_list(result.stdout)
+
+    def saved_list(self, output: str) -> Path:
+        """O arquivo da lista final, que tem o mesmo texto da saída."""
+        text, path = re.fullmatch(
+            r"(.*)\nlista final: \[.+\]\((.+)\)\n", output, re.S
+        ).groups()
+        path = Path(unquote(path))
+        self.assertEqual(text, path.read_text(encoding="utf-8"))
+        return path
 
     def configure(self, *changes: str) -> str:
         """Muda a configuração do projeto, sem conferir nada. Devolve a saída."""
@@ -165,12 +175,12 @@ class BranchTest(GitTestCase):
         self.assertEqual(["1", "2", "3"], re.findall(r"^(\d+)\. ", final, re.M))
 
     def test_answers_match_the_questions_when_the_code_changes(self):
-        self.write("a.gd", "extends Node\n\nsignal opened\nsignal door_open\n")
+        self.write("a.gd", "extends Node\n\nsignal level_start\nsignal door_open\n")
         _, path = self.start_review()
-        self.write("a.gd", "extends Node\n\nsignal door_open\nsignal opened\n")
+        self.write("a.gd", "extends Node\n\nsignal door_open\nsignal level_start\n")
         final = self.final_list(path, "1=sim", "2=não")
         self.assertIn("obrigatório: o sinal `door_open` não está no passado", final)
-        self.assertNotIn("`opened`", final)
+        self.assertNotIn("`level_start`", final)
 
     def test_reviews_show_each_guide_section_once(self):
         self.write("a.gd", "extends Node\n\nsignal b\nsignal c\n")
@@ -183,20 +193,60 @@ class BranchTest(GitTestCase):
         self.assertEqual(2, output.count("   - guia: 4.8.rst:733, seção Signals\n"))
 
     def test_reviews_say_what_to_read(self):
-        code = "extends AddonButton\n\nsignal b\nvar _c = 1\n\n\nfunc _pressed():\n\t_c += 1\n"
-        self.write("a.gd", code + "\t#print(1)\n\t#print(2)\n")
+        code = "extends AddonButton\n\nsignal b\nvar _c = 1\n\n\nfunc _pressed():\n\t_c = 1\n"
+        self.write("a.gd", code + "\t# print(1)\n\t# print(2)\n")
         self.write("d.gd", "extends Node\n\n\nfunc _ready():\n\tprint(foo()._c)\n")
         self.configure("custom-rules=on")
         output, path = self.start_review()
-        items = re.findall(r"   - leia: (.*)\n   - se não: .*: ([\w-]+)\]\n", output)
-        found = {rule: read for read, rule in items}
-        self.assertEqual("nada", found["signal-tense"], output)
-        self.assertEqual("a.gd, linhas 9 a 10", found["comment-content"], output)
-        self.assertEqual("a.gd; d.gd", found["member-variable"], output)
-        self.assertEqual("a.gd", found["dead-code"], output)
-        self.assertEqual(output.count("   - a revisar: "), output.count("   - leia: "))
+        found = {}
+        for item in re.split(r"^\d+\. ", output, flags=re.M)[1:]:
+            rule = re.search(r"   - se não: .*: ([\w-]+)\]\n", item).group(1)
+            found[rule] = re.findall(r"   - trecho: (.*)\n", item)
+        self.assertEqual([], found["signal-tense"], output)
+        self.assertEqual(["a.gd, linhas 7 a 11"], found["comment-content"], output)
+        member = ["a.gd, linha 4", "a.gd, linhas 7 a 8", "d.gd, linha 5"]
+        self.assertEqual(member, found["member-variable"], output)
+        self.assertIn("     7| func _pressed():\n     8| \t_c = 1\n", output)
+        self.assertEqual(["a.gd, linha 1", "a.gd, linha 7"], found["dead-code"], output)
         answers = [f"{number}=dúvida" for number in re.findall(r"^(\d+)\. ", output, re.M)]
-        self.assertNotIn("leia:", self.final_list(path, *answers))
+        self.assertNotIn("trecho:", self.final_list(path, *answers))
+
+    def test_long_code_is_not_shown(self):
+        lines = "\tfoo()\n" * 130
+        self.write("a.gd", f"extends Node\n\n\nfunc _f():\n\tvar a := b()\n{lines}\tprint(a)\n")
+        output, _ = self.start_review()
+        self.assertIn("   - leia: a.gd, linhas 5 a 136\n", output)
+        self.assertNotIn("5| ", output)
+
+    def test_reviews_without_questions_show_the_final_list(self):
+        self.write("a.gd", "extends Node\n\nvar _a := 0\n")
+        full = self.run_script().stdout
+        result = self.run_script(arguments=("--reviews",))
+        self.assertEqual(0, result.returncode, result.stderr)
+        final = self.saved_list(result.stdout)
+        self.assertEqual(full, final.read_text(encoding="utf-8"))
+        self.assertEqual([final], list(self.temp.glob("*.*")))
+
+    def test_final_list_with_code_that_is_not_utf8(self):
+        (self.root / "a.gd").write_bytes(b"extends Node\n# var c\xf3digo\n#c\xf3digo\n")
+        output, path = self.start_review()
+        answers = [f"{number}=dúvida" for number in re.findall(r"^(\d+)\. ", output, re.M)]
+        self.assertTrue(answers)
+        self.assertIn("c\\udcf3digo", self.final_list(path, *answers))
+
+    def test_uses_in_resources_and_addons(self):
+        (self.root / "addons").mkdir()
+        self.write("addons/b.gd", "class_name AddonBase\nextends Button\nfunc hook():\n\tpass\n")
+        self.write("a.tres", 'tracks/0/path = NodePath(".:speed")\n')
+        self.write("A.cs", "node.Call(\"run\");\n")
+        self.commit()
+        code = "extends AddonBase\n\nvar speed: int\n\n\n"
+        self.write("a.gd", code + functions("run", "hook", "_pressed", "other"))
+        output = self.run_script().stdout
+        self.assertEqual(1, output.count(": private-name]"), output)
+        self.assertIn("nenhum outro arquivo usa `other`", output)
+        self.assertNotIn("order-unclear", output)
+        self.assertIn("`_pressed` vem depois de `run`", output)
 
     def test_reviews_at_the_same_time_do_not_mix(self):
         self.write("a.gd", "extends Node\n\nsignal door_open\n")
@@ -226,12 +276,14 @@ class BranchTest(GitTestCase):
         other = self.temp / "other.json"
         other.touch()
         os.utime(other, (0, 0))
+        self.write("a.gd", "extends Node\n\nsignal b\n")
         _, review = self.start_review()
         expected = {"godot-style-review-new.json", "godot-style-review-new.md", "other.json"}
         self.assertEqual(expected | {Path(review).name}, {x.name for x in self.temp.iterdir()})
 
     def test_final_list_without_answers_is_the_full_list(self):
         self.write("a.gd", "extends Node\n\nvar _a := 0\n\n\n" + functions("_b"))
+        self.write("b.gd", "extends Node\n\nsignal c\n")
         self.configure("custom-rules=on", "quotes=off", "max-problems=1")
         full = self.run_script().stdout
         self.assertIn("max-problems", full)
@@ -310,9 +362,8 @@ class BranchTest(GitTestCase):
         self.assertNotIn(": ambiguous-type]", output)
         self.assertIn(": variable-name]", output)
 
-        reviews, path = self.start_review()
-        self.assertEqual("0 a revisar\n", reviews)
-        self.assertEqual(output, self.final_list(path))
+        reviews = self.run_script(arguments=("--reviews",)).stdout
+        self.assertEqual(output, self.saved_list(reviews).read_text(encoding="utf-8"))
 
     def test_shows_the_titles_without_results(self):
         self.write("a.gd", "extends Node\n")
@@ -387,13 +438,36 @@ class BranchTest(GitTestCase):
                     self.assertEqual(before, path.read_bytes())
 
     def test_rejects_a_wrong_config_file(self):
-        for text in ("{", "[]", '{"nada": true}', '{"quotes": "off"}', '{"max-problems": true}'):
+        for text in ("{", "[]", '{"quotes": "off"}', '{"max-problems": true}'):
             with self.subTest(text=text):
                 self.write(FILE_NAME, text)
                 result = self.run_script()
                 self.assertEqual(2, result.returncode, result.stdout)
                 self.assertIn(FILE_NAME, result.stderr)
                 self.assertNotIn("Traceback", result.stderr)
+
+    def test_ignores_config_names_of_another_version(self):
+        path = self.root / FILE_NAME
+        self.write(FILE_NAME, '{"nada": true, "quotes": false}')
+        warning = f"aviso: esta versão da skill não conhece e ignorou, no {FILE_NAME}: nada\n"
+        self.assertIn(warning, self.run_script().stdout)
+        self.assertIn(warning, self.configure("quotes=on", "tabs=off"))
+        self.assertEqual({"nada": True, "tabs": False}, json.loads(path.read_text("utf-8")))
+
+    def test_configs_at_the_same_time_do_not_lose_changes(self):
+        rules = ("quotes", "tabs", "encoding", "line-length", "end-of-file", "line-ending")
+        with ThreadPoolExecutor(len(rules)) as pool:
+            list(pool.map(lambda rule: self.configure(f"{rule}=off"), rules))
+        saved = json.loads((self.root / FILE_NAME).read_text("utf-8"))
+        self.assertEqual(dict.fromkeys(rules, False), saved)
+
+    def test_error_says_that_the_config_was_saved(self):
+        self.write("new.gd", "var _a = (\n")
+        result = self.run_script(arguments=("--reviews", "--config", "quotes=off"))
+        self.assertEqual(2, result.returncode)
+        after = result.stderr.partition("erro: ")[2]
+        self.assertIn("a mudança na configuração foi gravada", after)
+        self.assertNotIn("gravada", self.run_script().stderr)
 
     def test_answers_use_the_config_of_the_review(self):
         self.write("a.gd", "extends Node\n\nsignal b\n\nvar _a: String = 'a'\n")

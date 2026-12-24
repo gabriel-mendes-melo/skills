@@ -5,12 +5,21 @@ Fica no `godot-style-review.json`, ao lado do `project.godot`, só com o que é 
 
 from __future__ import annotations
 
+import contextlib
+import hashlib
 import json
 import os
+import tempfile
+from collections.abc import Iterator
 from pathlib import Path
 
 from findings import CheckError, RuleList
 from rule_index import CUSTOM_RULES, ENTRIES, OFFICIAL_STYLE_GUIDE
+
+if os.name == "nt":
+    import msvcrt
+else:
+    import fcntl
 
 FILE_NAME = "godot-style-review.json"
 
@@ -41,12 +50,12 @@ class Config:
             BASE: "",
             **{name: entry.enabled for name, entry in ENTRIES.items()},
         }
-        unknown = [name for name in changes if name not in self.defaults]
-        if unknown:
-            raise self._unknown_names(unknown)
-        for name, value in changes.items():
+        # Podem ser de outra versão da skill. Não valem nesta, mas continuam no arquivo.
+        self.unknown = {name: x for name, x in changes.items() if name not in self.defaults}
+        known = {name: value for name, value in changes.items() if name in self.defaults}
+        for name, value in known.items():
             self._check_value(name, value)
-        self.values = {**self.defaults, **changes}
+        self.values = {**self.defaults, **known}
 
     def changes(self) -> dict[str, Value]:
         return {name: value for name, value in self.values.items() if value != self.defaults[name]}
@@ -91,6 +100,15 @@ class Config:
         lines.append(f"{BASE}: {self.values[BASE] or 'a branch padrão do remoto'}")
         lines.append(f"regras desligadas: {', '.join(disabled) or 'nenhuma'}")
         return "".join(f"- {line}\n" for line in lines)
+
+    def unknown_warning(self) -> str:
+        """O aviso sobre os nomes do arquivo que esta versão da skill não conhece."""
+        if not self.unknown:
+            return ""
+        return (
+            f"aviso: esta versão da skill não conhece e ignorou, no {FILE_NAME}: "
+            f"{', '.join(self.unknown)}\n\n"
+        )
 
     @staticmethod
     def _read_value(name: str, text: str) -> Value:
@@ -141,11 +159,56 @@ def read_config(root: Path) -> Config:
         ) from None
 
 
+@contextlib.contextmanager
+def config_lock(root: Path) -> Iterator[None]:
+    """Uma execução por vez lê e muda a configuração do projeto, para nenhuma mudança se perder.
+
+    O sistema solta a trava sozinho se a execução for interrompida.
+    """
+    name = hashlib.sha256(str(root.resolve()).encode("utf-8", "surrogateescape")).hexdigest()[:16]
+    path = Path(tempfile.gettempdir()) / f"godot-style-review-{name}.lock"
+    try:
+        file = open(path, "a", encoding="utf-8")
+    except OSError as error:
+        raise CheckError(
+            f"não consegui abrir {path}: {error.strerror}",
+            "confira o espaço e a permissão da pasta temporária do sistema",
+        ) from None
+    with file:
+        _lock(file.fileno())
+        try:
+            yield
+        finally:
+            _unlock(file.fileno())
+
+
+def _lock(descriptor: int) -> None:
+    if os.name != "nt":
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        return
+    try:
+        os.lseek(descriptor, 0, os.SEEK_SET)
+        msvcrt.locking(descriptor, msvcrt.LK_LOCK, 1)  # espera até 10 segundos
+    except OSError:
+        raise CheckError(
+            "outra execução está mudando a configuração do projeto", "rode de novo"
+        ) from None
+
+
+def _unlock(descriptor: int) -> None:
+    if os.name != "nt":
+        fcntl.flock(descriptor, fcntl.LOCK_UN)
+        return
+    os.lseek(descriptor, 0, os.SEEK_SET)
+    msvcrt.locking(descriptor, msvcrt.LK_UNLCK, 1)
+
+
 def write_config(root: Path, config: Config) -> None:
     """Troca o arquivo de uma vez, para outra execução nunca o ler pela metade."""
     path = root / FILE_NAME
     temporary = root / f".{FILE_NAME}.{os.getpid()}.tmp"
-    text = json.dumps(config.changes(), ensure_ascii=False, indent=2, sort_keys=True)
+    content = {**config.unknown, **config.changes()}
+    text = json.dumps(content, ensure_ascii=False, indent=2, sort_keys=True)
     try:
         temporary.write_text(f"{text}\n", encoding="utf-8", newline="\n")
         os.replace(temporary, path)

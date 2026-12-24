@@ -43,7 +43,10 @@ def _check_distance(file: SourceFile, declaration: Declaration, findings: Findin
             f"na linha {target.line}, para não mudar o resultado?"
         )
         problem = f"`{name.text}` está longe do primeiro uso, na linha {target.line}"
-        findings.review(LOCAL_VARIABLE, name.line, question, problem, solution)
+        places = (file.place(statement.line, target.end_line),)
+        findings.review(
+            LOCAL_VARIABLE, name.line, question, problem, solution, places=places
+        )
 
 
 def _closest_use(block: list[Statement], name: str) -> Statement | None:
