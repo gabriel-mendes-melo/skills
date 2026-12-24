@@ -9,6 +9,7 @@ from unittest import mock
 
 from support import ALL_ENTRIES, SCRIPTS_PATH, RuleTestCase
 
+from config import BASE, GROUPS, LIMITS
 from findings import REQUIRED, Rule
 from rule_index import CUSTOM_RULES, OFFICIAL_STYLE_GUIDE
 from rules.official_style_guide.names import VARIABLE_NAME
@@ -35,8 +36,8 @@ class RegistryTest(RuleTestCase):
             self.assertEqual(set(created), set(rule_list.rules), message)
 
     def test_rule_names_are_unique(self):
-        names = [entry.rule.id for entry in ALL_ENTRIES]
-        self.assertCountEqual(set(names), names, "o --disable-rules acha a regra pelo nome")
+        names = [*GROUPS, *LIMITS, BASE, *(entry.rule.id for entry in ALL_ENTRIES)]
+        self.assertCountEqual(set(names), names, "a configuração acha a regra pelo nome")
 
     def test_every_entry_points_to_the_file_of_its_rule(self):
         for entry in ALL_ENTRIES:

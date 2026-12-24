@@ -1,12 +1,12 @@
 """O índice das regras: uma linha para cada uma, com o método que a confere.
 
-Para desligar uma regra só numa execução, use o `--disable-rules`. Para desligá-la sempre, troque o
-`True` dela por `False`. Uma regra fora daqui não é conferida.
+O `True` ou `False` é o padrão da regra, que a configuração do projeto pode mudar. Uma regra fora
+daqui não é conferida.
 """
 
 from __future__ import annotations
 
-from findings import CheckError, Entry, RuleList
+from findings import Entry, RuleList
 from rules.custom_rules import dead_code
 from rules.official_style_guide import (
     blank_lines,
@@ -119,15 +119,3 @@ CUSTOM_RULES = RuleList(
 
 # Todas as linhas do índice, pelo nome da regra.
 ENTRIES = {entry.rule.id: entry for entry in (*OFFICIAL_STYLE_GUIDE.entries, *CUSTOM_RULES.entries)}
-
-
-def disable_rules(names: list[str]) -> None:
-    """Desliga, só nesta execução, as regras com estes nomes, os `id` delas."""
-    unknown = [name for name in names if name not in ENTRIES]
-    if unknown:
-        raise CheckError(
-            f"o --disable-rules não conhece: {', '.join(unknown)}; "
-            f"as regras são: {', '.join(sorted(ENTRIES))}"
-        )
-    for name in names:
-        ENTRIES[name].enabled = False

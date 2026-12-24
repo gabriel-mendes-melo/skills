@@ -14,7 +14,7 @@ from urllib.parse import quote, unquote
 
 from support import SCRIPTS_PATH, GitTestCase, functions
 
-from report import MAX_QUESTIONS
+from config import FILE_NAME
 from rules.official_style_guide.inferred_types import AMBIGUOUS_TYPE
 
 
@@ -28,6 +28,9 @@ class BranchTest(GitTestCase):
         self.temp = Path(temp.name)  # a pasta temporária do sistema, para o script
         self.write("old.gd", "extends Node\n\nvar _a := 0\n")
         self.commit()
+        # A branch padrão do remoto, com a qual o script compara.
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
 
     def run_script(
         self,
@@ -44,7 +47,7 @@ class BranchTest(GitTestCase):
             "for entry in (*OFFICIAL_STYLE_GUIDE.entries, *CUSTOM_RULES.entries)]; "
             f"{before}; sys.exit(checker.main())"
         )
-        command = [sys.executable, "-B", "-c", code, str(SCRIPTS_PATH), "--base", "HEAD"]
+        command = [sys.executable, "-B", "-c", code, str(SCRIPTS_PATH)]
         return subprocess.run(
             [*command, *arguments],
             cwd=folder or self.root,
@@ -68,6 +71,12 @@ class BranchTest(GitTestCase):
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         path = re.fullmatch(r"lista final: \[.+\]\((.+)\)\n", result.stdout).group(1)
         return Path(unquote(path))
+
+    def configure(self, *changes: str) -> str:
+        """Muda a configuração do projeto, sem conferir nada. Devolve a saída."""
+        result = self.run_script(arguments=("--config-only", *changes))
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        return result.stdout
 
     def test_ignores_code_from_before_the_branch(self):
         self.write("old.gd", "extends Node\n\nvar _a := 0\nvar _b: int\n")
@@ -125,26 +134,21 @@ class BranchTest(GitTestCase):
         full = self.run_script().stdout
         self.assertIn("\n40 obrigatório, 0 recomendado, 3 a revisar\n", full)
         self.assertNotIn("aviso:", full)
-        output = self.run_script(before="checker.MAX_QUESTIONS = 2").stdout
+        output = self.run_script(arguments=("--config", "max-questions=2")).stdout
         self.assertIn("\n40 obrigatório, 0 recomendado, 2 a revisar\n", output)
         self.assertIn("porque há mais 1 `a revisar`", output)
-        option = self.run_script(arguments=("--max-questions", "2")).stdout
-        self.assertEqual(output, option)
-        invalid = self.run_script(arguments=("--max-questions", "0"))
-        self.assertEqual(2, invalid.returncode)
-        self.assertIn("erro: o --max-questions", invalid.stderr)
+        self.assertIn("use `--config max-questions=3`\n", output)
 
     def test_limits_the_other_results(self):
         # A sugestão vem antes no arquivo, mas a quebra do guia tem prioridade.
         long_line = f"\tprint({'x' * 80})\n"
         self.write("a.gd", "extends Node\n\n\nfunc _f():\n" + long_line)
         self.write("b.gd", "extends Node\n\nvar _a := 0\n\nsignal c\n")
-        output = self.run_script(arguments=("--max-problems", "1")).stdout
+        output = self.run_script(arguments=("--config", "max-problems=1")).stdout
         self.assertIn("1. [b.gd:", output)
         self.assertIn("\n1 obrigatório, 0 recomendado, 1 a revisar\n", output)
         self.assertIn("`obrigatório` ou `recomendado`; para ver todos", output)
-        invalid = self.run_script(arguments=("--max-problems", "0"))
-        self.assertEqual(2, invalid.returncode)
+        self.assertIn("use `--config max-problems=3`\n", output)
 
     def test_builds_the_final_list_from_the_answers(self):
         self.write("a.gd", "extends Node\n\nsignal b\nsignal c\nsignal d\n")
@@ -202,10 +206,10 @@ class BranchTest(GitTestCase):
 
     def test_final_list_without_answers_is_the_full_list(self):
         self.write("a.gd", "extends Node\n\nvar _a := 0\n\n\n" + functions("_b"))
-        options = ("--custom-rules", "--disable-rules", "quotes", "--max-problems", "1")
-        full = self.run_script(arguments=options).stdout
-        self.assertIn("--max-problems", full)
-        output, path = self.start_review(*options)
+        self.configure("custom-rules=on", "quotes=off", "max-problems=1")
+        full = self.run_script().stdout
+        self.assertIn("max-problems", full)
+        output, path = self.start_review()
         answers = [f"{number}=dúvida" for number in re.findall(r"^(\d+)\. ", output, re.M)]
         self.assertEqual(full, self.final_list(path, *answers))
 
@@ -220,7 +224,8 @@ class BranchTest(GitTestCase):
     def test_custom_rules_are_optional(self):
         self.write("a.gd", "extends Node\n\n\n" + functions("_pressed", "_b"))
         self.assertNotIn("Regras personalizadas", self.run_script().stdout)
-        output = self.run_script(arguments=("--custom-rules",)).stdout
+        self.configure("custom-rules=on")
+        output = self.run_script().stdout
         self.assertIn(
             "   - obrigatório: a função `_b` nunca é chamada [Regras personalizadas: dead-code]\n"
             "   - solução: apague a função `_b`\n\n",
@@ -232,7 +237,7 @@ class BranchTest(GitTestCase):
         self.assertNotIn("guia:", custom)
         numbers = re.findall(r"^(\d+)\. ", output, re.M)
         self.assertEqual([str(i) for i in range(1, len(numbers) + 1)], numbers)
-        reviews = self.run_script(arguments=("--custom-rules", "--reviews")).stdout
+        reviews = self.run_script(arguments=("--reviews",)).stdout
         self.assertIn("   - a revisar: `_pressed` sobrescreve um método do Godot?\n", reviews)
         self.assertNotIn("`_b`", reviews)
 
@@ -247,11 +252,10 @@ class BranchTest(GitTestCase):
 
     def test_warns_above_the_default_limit(self):
         self.write("new.gd", "extends Node\n")
-        default = MAX_QUESTIONS
-        for limit, warns in ((default, False), (default + 1, True)):
+        for limit, warns in ((100, False), (101, True)):
             with self.subTest(limit=limit):
-                output = self.run_script(arguments=("--max-questions", str(limit))).stdout
-                self.assertEqual(warns, f"--max-questions acima de {default}" in output)
+                output = self.run_script(arguments=("--config", f"max-questions={limit}")).stdout
+                self.assertEqual(warns, "max-questions acima de 100" in output)
 
     def test_reports_wrong_encoding(self):
         self.write("new.gd", "\ufeffextends Node\n")
@@ -274,15 +278,13 @@ class BranchTest(GitTestCase):
         output = self.run_script().stdout
         for rule in ("signal-tense", "ambiguous-type", "variable-name"):
             self.assertIn(f": {rule}]", output)
-        option = ("--disable-rules", "signal-tense", "ambiguous-type")
-        output = self.run_script(arguments=option).stdout
+        self.configure("signal-tense=off", "ambiguous-type=off")
+        output = self.run_script().stdout
         self.assertNotIn(": signal-tense]", output)
         self.assertNotIn(": ambiguous-type]", output)
         self.assertIn(": variable-name]", output)
-        repeated = ("--disable-rules", "signal-tense", "--disable-rules", "ambiguous-type")
-        self.assertEqual(output, self.run_script(arguments=repeated).stdout)
 
-        reviews, path = self.start_review(*option)
+        reviews, path = self.start_review()
         self.assertEqual("0 a revisar\n", reviews)
         self.assertEqual(output, self.final_list(path))
 
@@ -298,25 +300,100 @@ class BranchTest(GitTestCase):
         self.write("a.gd", "extends Node\n")
         self.assertNotIn("regras desligadas", self.run_script().stdout)
         # A dead-code só aparece quando as regras personalizadas são conferidas.
-        option = ("--disable-rules", "dead-code", "signal-tense", "quotes", "quotes")
-        output = self.run_script(arguments=option).stdout
+        self.configure("dead-code=off", "signal-tense=off", "quotes=off")
+        output = self.run_script().stdout
         self.assertTrue(output.endswith("\n\nregras desligadas: quotes, signal-tense\n"), output)
-        output = self.run_script(arguments=("--custom-rules", *option)).stdout
+        self.configure("custom-rules=on")
+        output = self.run_script().stdout
         self.assertIn("\nregras desligadas: quotes, signal-tense, dead-code\n", output)
 
-    def test_disables_custom_rules_by_name(self):
-        self.write("a.gd", "extends Node\n\n\n" + functions("_b"))
-        custom = ("--custom-rules", "--disable-rules", "dead-code")
-        self.assertNotIn(": dead-code]", self.run_script(arguments=custom).stdout)
-        result = self.run_script(arguments=("--no-official-style-guide", *custom))
-        self.assertEqual(2, result.returncode)
-        self.assertIn("erro: nenhuma regra ligada", result.stderr)
+    def test_config_is_remembered_until_it_changes_back(self):
+        self.write("a.gd", "extends Node\n\nvar _a: String = 'a'\n")
+        path = self.root / FILE_NAME
+        self.assertIn(": quotes]", self.run_script().stdout)
+        self.assertFalse(path.exists())
 
-    def test_rejects_unknown_rule_names(self):
-        result = self.run_script(arguments=("--disable-rules", "quotes", "line-lenght"))
-        self.assertEqual(2, result.returncode)
-        self.assertIn("erro: o --disable-rules não conhece: line-lenght; ", result.stderr)
-        self.assertIn("line-length, ", result.stderr)
+        output = self.run_script(arguments=("--config", "quotes=off", "custom-rules=on")).stdout
+        self.assertTrue(output.startswith(f"configuração: gravada em [{FILE_NAME}]("), output)
+        self.assertNotIn(": quotes]", output)
+        expected = '{\n  "custom-rules": true,\n  "quotes": false\n}\n'
+        self.assertEqual(expected, path.read_text(encoding="utf-8"))
+        again = self.run_script().stdout
+        self.assertEqual(output.partition("\n\n")[2], again)
+        self.assertIn("## Regras personalizadas", again)
+
+        self.configure("quotes=on", "custom-rules=off")
+        self.assertEqual("{}\n", path.read_text(encoding="utf-8"))
+        self.assertIn(": quotes]", self.run_script().stdout)
+
+    def test_config_only_does_not_review(self):
+        self.write("a.gd", "extends Node\n\nsignal b\n")
+        default = (
+            "- official-style-guide: on\n- custom-rules: off\n- max-problems: 100\n"
+            "- max-questions: 100\n- base: a branch padrão do remoto\n- regras desligadas: "
+        )
+        self.assertEqual(default + "nenhuma\n", self.configure())
+        self.assertFalse((self.root / FILE_NAME).exists())
+        self.assertIn(default + "quotes\n", self.configure("quotes=off"))
+        result = self.run_script(arguments=("--reviews", "--config-only"))
+        self.assertEqual(default + "quotes\n", result.stdout)
+
+    def test_wrong_config_changes_nothing(self):
+        path = self.root / FILE_NAME
+        self.configure("quotes=off")
+        before = path.read_bytes()
+        for changes, message in (
+            (("line-length=off", "line-lenght=off"), "não conheço: line-lenght; "),
+            (("line-length",), "não entendi `line-length`; use nome=valor"),
+            (("line-length=off", "line-length=on"), "`line-length` aparece mais de uma vez"),
+            (("line-length=não",), "valor inválido em `line-length`; use on ou off"),
+            (("max-problems=0",), "valor inválido em `max-problems`"),
+            (("max-questions=muitas",), "valor inválido em `max-questions`"),
+            (("base=nada",), "não encontrei a branch de comparação `nada`"),
+            (("official-style-guide=off",), "nenhuma regra ligada"),
+            (("official-style-guide=off", "custom-rules=on", "dead-code=off"), "nenhuma regra"),
+        ):
+            for option in ("--config", "--config-only"):
+                with self.subTest(changes=changes, option=option):
+                    result = self.run_script(arguments=(option, *changes))
+                    self.assertEqual(2, result.returncode, result.stdout)
+                    self.assertIn(f"erro: {message}", result.stderr)
+                    self.assertEqual(before, path.read_bytes())
+
+    def test_rejects_a_wrong_config_file(self):
+        for text in ("{", "[]", '{"nada": true}', '{"quotes": "off"}', '{"max-problems": true}'):
+            with self.subTest(text=text):
+                self.write(FILE_NAME, text)
+                result = self.run_script()
+                self.assertEqual(2, result.returncode, result.stdout)
+                self.assertIn(FILE_NAME, result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+
+    def test_answers_use_the_config_of_the_review(self):
+        self.write("a.gd", "extends Node\n\nsignal b\n\nvar _a: String = 'a'\n")
+        _, path = self.start_review()
+        self.configure("quotes=off", "signal-tense=off")
+        final = self.final_list(path, "1=não")
+        self.assertIn(": quotes]", final)
+        self.assertIn(": signal-tense]", final)
+        self.assertNotIn("regras desligadas", final)
+
+    def test_compares_with_the_base_of_the_config(self):
+        self.write("a.gd", "extends Node\n\nvar _a := 0\n")
+        self.commit()
+        self.git("branch", "develop")
+        self.assertIn("a.gd:3", self.run_script().stdout)
+        self.configure("base=develop")
+        self.assertNotIn("a.gd:3", self.run_script().stdout)
+        self.configure("base=")
+        self.assertIn("a.gd:3", self.run_script().stdout)
+
+    def test_rejects_unknown_parameters(self):
+        for arguments in (("--custom-rules",), ("--config",), ("--answers", "a", "--config-only")):
+            with self.subTest(arguments=arguments):
+                result = self.run_script(arguments=arguments)
+                self.assertEqual(2, result.returncode)
+                self.assertIn("erro: não entendi os parâmetros (", result.stderr)
 
     def test_fails_on_unreadable_code(self):
         self.write("new.gd", "var _a = (\n")
@@ -330,14 +407,11 @@ class BranchTest(GitTestCase):
 
     def test_official_style_guide_can_be_disabled(self):
         self.write("a.gd", "extends Node\n\n\n" + functions("_b"))
-        option = "--no-official-style-guide"
-        output = self.run_script(arguments=(option, "--custom-rules")).stdout
+        self.configure("official-style-guide=off", "custom-rules=on")
+        output = self.run_script().stdout
         self.assertTrue(output.startswith("## Regras personalizadas\n\n1. [a.gd:4]"), output)
         self.assertNotIn("## Style guide", output)
         self.assertIn("\n1 obrigatório, 0 recomendado, 0 a revisar\n", output)
-        result = self.run_script(arguments=(option,))
-        self.assertEqual(2, result.returncode)
-        self.assertIn("erro: nenhuma regra ligada", result.stderr)
 
 
 if __name__ == "__main__":

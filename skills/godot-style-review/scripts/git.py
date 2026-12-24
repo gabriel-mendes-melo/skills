@@ -47,7 +47,7 @@ class Repository:
         if result.returncode:
             raise CheckError(
                 "não encontrei a branch padrão do remoto (origin/HEAD); "
-                "informe a branch de comparação com --base"
+                "rode `git remote set-head origin -a` ou informe a branch com `--config base=<branch>`"
             )
         return result.stdout.decode("utf-8").strip()
 

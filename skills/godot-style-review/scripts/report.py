@@ -7,15 +7,10 @@ from dataclasses import replace
 from pathlib import Path
 from urllib.parse import quote
 
-from findings import RECOMMENDED, REQUIRED, REVIEW, CheckError, Finding, Result, RuleList
+from config import LIMITS, MAX_PROBLEMS, MAX_QUESTIONS, Config
+from findings import RECOMMENDED, REQUIRED, REVIEW, CheckError, Finding, Result
 from project import godot_version
 from rule_index import CUSTOM_RULES, OFFICIAL_STYLE_GUIDE
-
-# Máximo de `a revisar` por execução, quando não há `--max-questions`.
-MAX_QUESTIONS = 100
-
-# Máximo de `obrigatório` e `recomendado`, juntos, quando não há `--max-problems`.
-MAX_PROBLEMS = 100
 
 ANSWERS = ("sim", "não", "dúvida")
 LEVELS = (REQUIRED, RECOMMENDED, REVIEW)
@@ -29,18 +24,11 @@ TITLES = {
 class Report:
     """Os resultados sem repetição, prontos para virar markdown."""
 
-    def __init__(
-        self,
-        root: Path,
-        results: list[Result],
-        max_problems: int,
-        max_questions: int,
-        rule_lists: list[RuleList],  # as listas de regras conferidas
-    ):
+    def __init__(self, root: Path, results: list[Result], config: Config):
         self.root = root
-        self.rule_lists = rule_lists
-        self.max_problems = max_problems
-        self.max_questions = max_questions
+        self.config = config
+        self.rule_lists = config.rule_lists()
+        max_problems, max_questions = config.values[MAX_PROBLEMS], config.values[MAX_QUESTIONS]
         self.links = guide_links()
         unique = {self._result_text(result): result for result in results}.values()
         reviews = [result for result in unique if result[1].level == REVIEW]
@@ -124,23 +112,20 @@ class Report:
 
     def _warnings(self) -> str:
         text = ""
-        for hidden, what, option in (
-            (self.hidden_problems, "`obrigatório` ou `recomendado`", "--max-problems"),
-            (self.hidden_questions, "`a revisar`", "--max-questions"),
+        for hidden, what, name in (
+            (self.hidden_problems, "`obrigatório` ou `recomendado`", MAX_PROBLEMS),
+            (self.hidden_questions, "`a revisar`", MAX_QUESTIONS),
         ):
             if hidden:
+                total = self.config.values[name] + hidden
                 text += (
                     f"\naviso: o resultado não cobre o PR inteiro, porque há mais {hidden} {what}; "
-                    f"para ver todos, aumente o {option}\n"
+                    f"para ver todos, use `--config {name}={total}`\n"
                 )
-        for limit, default, option in (
-            (self.max_problems, MAX_PROBLEMS, "--max-problems"),
-            (self.max_questions, MAX_QUESTIONS, "--max-questions"),
-        ):
-            if limit > default:
-                text += (
-                    f"\naviso: com o {option} acima de {default}, a revisão pode ter mais erros\n"
-                )
+        for name in LIMITS:
+            default = self.config.defaults[name]
+            if self.config.values[name] > default:
+                text += f"\naviso: com o {name} acima de {default}, a revisão pode ter mais erros\n"
         return text
 
 

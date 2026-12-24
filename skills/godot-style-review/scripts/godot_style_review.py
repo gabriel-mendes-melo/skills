@@ -1,25 +1,29 @@
 #!/usr/bin/env python3
 """Confere o estilo das mudanças da branch num projeto Godot.
 
-O índice das regras é o rule_index.py. Elas ficam em duas pastas:
+O índice das regras é o rule_index.py. Elas ficam em duas pastas, os grupos:
     official_style_guide  o GDScript style guide do Godot; ligado por padrão
     custom_rules          regras que não estão no guia; desligadas por padrão
 
 Uso, dentro da pasta de um projeto Godot:
-    python godot_style_review.py                            compara com a branch padrão do remoto
-    python godot_style_review.py --base develop             compara com a branch informada
-    python godot_style_review.py --custom-rules             confere também as regras do custom_rules
-    python godot_style_review.py --no-official-style-guide  não confere o guia oficial
-    python godot_style_review.py --disable-rules line-length quotes
-        não confere estas regras, dadas pelo nome que aparece no fim de cada resultado
-    python godot_style_review.py --max-questions 50         mostra até 50 `a revisar`
-    python godot_style_review.py --max-problems 50          mostra até 50 dos outros resultados
-    python godot_style_review.py --reviews                  mostra só os `a revisar`
+    python godot_style_review.py                          confere as mudanças da branch
+    python godot_style_review.py --config quotes=off      muda a configuração e confere
+    python godot_style_review.py --config-only quotes=off muda a configuração, mostra-a e para
+    python godot_style_review.py --config-only            só mostra a configuração
+    python godot_style_review.py --reviews                mostra só os `a revisar`
         e guarda o resultado inteiro no arquivo da linha `revisão:`
     python godot_style_review.py --answers <arquivo> 1=sim 2=não 3=dúvida
         grava a lista final a partir desse arquivo, já com as respostas aos `a revisar`
 
-Cada pasta ligada tem a sua lista, com um título. O `--reviews` não tem títulos.
+A configuração fica gravada no godot-style-review.json, ao lado do project.godot, e vale até mudar
+de novo. O --config e o --config-only aceitam vários nome=valor:
+    quotes=off                uma regra, pelo nome que aparece no fim de cada resultado: on ou off
+    custom-rules=on           um grupo, custom-rules ou official-style-guide: on ou off
+    max-problems=50           máximo de `obrigatório` e `recomendado`, juntos
+    max-questions=50          máximo de `a revisar`
+    base=develop              branch de comparação; sem nada depois do `=`, a padrão do remoto
+
+Cada grupo ligado tem a sua lista, com um título. O `--reviews` não tem títulos.
 
 Resultados:
     obrigatório  quebra uma ordem do guia ou uma regra do custom_rules
@@ -44,13 +48,11 @@ Exemplo da saída, em markdown:
 
     1 obrigatório, 0 recomendado, 0 a revisar
 
-Cada lista traz primeiro os `obrigatório`, depois os `recomendado` e os `a revisar`. Os dois
-primeiros, juntos, param em `MAX_PROBLEMS`, ou no número dado em `--max-problems`. Os `a revisar`
-param em `MAX_QUESTIONS`, ou no número dado em `--max-questions`. Um aviso no fim diz quantos
-ficaram de fora, e outra linha, quais regras estão desligadas. Um `a revisar` que virou
-`obrigatório` pela resposta não conta para o `--max-problems`.
+Cada lista traz primeiro os `obrigatório`, depois os `recomendado` e os `a revisar`. Um aviso no fim
+diz quantos ficaram de fora pelos limites, e outra linha, quais regras estão desligadas. Um
+`a revisar` que virou `obrigatório` pela resposta não conta para o `max-problems`.
 
-O `--answers` não confere nada de novo: o código e os parâmetros que valem são os do `--reviews`.
+O `--answers` não confere nada de novo: o código e a configuração que valem são os do `--reviews`.
 Nele, "sim" tira o item da lista, "não" o troca por `obrigatório` e "dúvida" o mantém. A
 lista final fica num arquivo da pasta temporária do sistema, e a saída mostra o caminho dele.
 
@@ -75,23 +77,30 @@ from pathlib import Path
 # Sem isso, os imports abaixo criariam pastas `__pycache__` na skill.
 sys.dont_write_bytecode = True
 
-from findings import REQUIRED, CheckError, Result, RuleList
+from config import BASE, FILE_NAME, Config, read_config, write_config
+from findings import REQUIRED, CheckError, Result
 from git import Repository
 from linter import check_custom_rules, check_official_style_guide
 from project import find_project_root
-from report import MAX_PROBLEMS, MAX_QUESTIONS, Report, markdown_link, version_warning
-from rule_index import CUSTOM_RULES, OFFICIAL_STYLE_GUIDE, disable_rules
+from report import Report, markdown_link, version_warning
+from rule_index import CUSTOM_RULES, OFFICIAL_STYLE_GUIDE
 from saved_review import SavedReview, finish_review, load_review, save_review
 
 
 def main() -> int:
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8", errors="backslashreplace")
-    arguments = read_arguments()
     try:
+        arguments = read_arguments()
         if arguments.answers:
             return answer_review(*arguments.answers)
-        return review_branch(find_project_root(Path.cwd()), arguments)
+        root = find_project_root(Path.cwd())
+        config = read_config(root)
+        header = change_config(root, config, arguments.config or arguments.config_only or [])
+        if arguments.config_only is not None:
+            print(f"{header}{config.text()}", end="")
+            return 0
+        return review_branch(root, config, header, arguments.reviews)
     except CheckError as error:
         print(f"erro: {error}", file=sys.stderr)
     except Exception as error:
@@ -100,42 +109,33 @@ def main() -> int:
     return 2
 
 
+class ArgumentParser(argparse.ArgumentParser):
+    def error(self, message: str) -> None:
+        raise CheckError(
+            f"não entendi os parâmetros ({message}); use só `--config nome=valor` ou "
+            "`--config-only nome=valor`, como em `--config custom-rules=on quotes=off`"
+        )
+
+
 def read_arguments() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Confere o estilo das mudanças da branch num projeto Godot."
+    parser = ArgumentParser(
+        description="Confere o estilo das mudanças da branch num projeto Godot.",
+        allow_abbrev=False,
     )
-    parser.add_argument("--base", help="branch de comparação; sem ela, a padrão do remoto")
-    parser.add_argument(
-        "--official-style-guide",
-        action=argparse.BooleanOptionalAction,
-        default=True,
-        help="confere o GDScript style guide do Godot; ligado por padrão",
-    )
-    parser.add_argument(
-        "--custom-rules",
-        action=argparse.BooleanOptionalAction,
-        default=False,
-        help="confere as regras que não estão no guia; desligado por padrão",
-    )
-    parser.add_argument(
-        "--disable-rules",
+    changes = parser.add_mutually_exclusive_group()
+    changes.add_argument(
+        "--config",
         nargs="+",
         action="extend",
-        default=[],
-        metavar="REGRA",
-        help="não confere estas regras, dadas pelo nome, como em `line-length quotes`",
+        metavar="NOME=VALOR",
+        help="muda a configuração do projeto e confere, como em `quotes=off custom-rules=on`",
     )
-    parser.add_argument(
-        "--max-questions",
-        type=int,
-        default=MAX_QUESTIONS,
-        help="máximo de perguntas, os `a revisar`; o padrão é %(default)s",
-    )
-    parser.add_argument(
-        "--max-problems",
-        type=int,
-        default=MAX_PROBLEMS,
-        help="máximo de problemas, os `obrigatório` e `recomendado` juntos; o padrão é %(default)s",
+    changes.add_argument(
+        "--config-only",
+        nargs="*",
+        action="extend",
+        metavar="NOME=VALOR",
+        help="muda a configuração do projeto, mostra-a e para, sem conferir",
     )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--reviews", action="store_true", help="mostra só os `a revisar`")
@@ -144,21 +144,36 @@ def read_arguments() -> argparse.Namespace:
         nargs="+",
         metavar=("ARQUIVO", "NÚMERO=RESPOSTA"),
         help="grava a lista final da revisão guardada pelo --reviews neste arquivo, com as "
-        "respostas: sim, não ou dúvida; ignora os outros parâmetros",
+        "respostas: sim, não ou dúvida",
     )
-    return parser.parse_args()
+    arguments = parser.parse_args()
+    if arguments.answers and (arguments.config or arguments.config_only is not None):
+        parser.error("o --answers já usa a configuração do --reviews")
+    return arguments
 
 
-def review_branch(root: Path, arguments: argparse.Namespace) -> int:
+def change_config(root: Path, config: Config, changes: list[str]) -> str:
+    """Aplica a configuração e grava as mudanças, se houver. Devolve o aviso de que gravou."""
+    before = config.changes()
+    config.update(changes)
+    config.apply()
+    if config.changes() == before:
+        return ""
+    if config.values[BASE] != before.get(BASE, ""):
+        find_starting_point(Repository(root), config)  # para com o erro se a branch não existir
+    write_config(root, config)
+    return f"configuração: gravada em {markdown_link(FILE_NAME, (root / FILE_NAME).as_posix())}\n\n"
+
+
+def review_branch(root: Path, config: Config, header: str, only_reviews: bool) -> int:
     """Confere a branch, mostra o resultado e devolve o código de saída."""
-    disable_rules(arguments.disable_rules)
-    validate(arguments)
-    warning = version_warning(root) if arguments.official_style_guide else ""
-    print(warning, end="", flush=True)
-    results = check_branch(Repository(root), arguments)
-    report = make_report(root, results, arguments)
-    if arguments.reviews:
-        path = save_review(SavedReview(root, vars(arguments), warning, results))
+    if OFFICIAL_STYLE_GUIDE in config.rule_lists():
+        header += version_warning(root)
+    print(header, end="", flush=True)
+    results = check_branch(Repository(root), config)
+    report = Report(root, results, config)
+    if only_reviews:
+        path = save_review(SavedReview(root, config.changes(), header, results))
         print(f"{report.reviews()}\nrevisão: {path.as_posix()}")
         return 0
     print(report.full(), end="")
@@ -168,49 +183,27 @@ def review_branch(root: Path, arguments: argparse.Namespace) -> int:
 def answer_review(path: str, *answers: str) -> int:
     """Aplica as respostas à revisão guardada e grava a lista final."""
     review = load_review(path)
-    arguments = argparse.Namespace(**review.options)
-    disable_rules(arguments.disable_rules)
-    report = make_report(review.root, review.results, arguments)
+    config = Config(review.config)
+    config.apply()
+    report = Report(review.root, review.results, config)
     report.answer(list(answers))
-    final_path = finish_review(path, review.warning + report.full())
+    final_path = finish_review(path, review.header + report.full())
     print(f"lista final: {markdown_link(final_path.name, final_path.as_posix())}")
     return 0
 
 
-def make_report(root: Path, results: list[Result], arguments: argparse.Namespace) -> Report:
-    lists = chosen_lists(arguments)
-    return Report(root, results, arguments.max_problems, arguments.max_questions, lists)
-
-
-def validate(arguments: argparse.Namespace) -> None:
-    if arguments.max_questions < 1:
-        raise CheckError("o --max-questions precisa ser 1 ou mais")
-    if arguments.max_problems < 1:
-        raise CheckError("o --max-problems precisa ser 1 ou mais")
-    if not arguments.official_style_guide and not arguments.custom_rules:
-        raise CheckError("nenhuma regra ligada; use o --official-style-guide ou o --custom-rules")
-    if not any(rules.has_enabled_rules() for rules in chosen_lists(arguments)):
-        raise CheckError("nenhuma regra ligada; tire alguma do --disable-rules")
-
-
-def chosen_lists(arguments: argparse.Namespace) -> list[RuleList]:
-    """As listas de regras que esta execução confere."""
-    lists = []
-    if arguments.official_style_guide:
-        lists.append(OFFICIAL_STYLE_GUIDE)
-    if arguments.custom_rules:
-        lists.append(CUSTOM_RULES)
-    return lists
-
-
-def check_branch(repository: Repository, arguments: argparse.Namespace) -> list[Result]:
-    commit = repository.starting_point(arguments.base or repository.default_base())
+def check_branch(repository: Repository, config: Config) -> list[Result]:
+    commit = find_starting_point(repository, config)
     results = []
-    if arguments.official_style_guide:
+    if OFFICIAL_STYLE_GUIDE in config.rule_lists():
         results += check_official_style_guide(repository, commit)
-    if arguments.custom_rules:
+    if CUSTOM_RULES in config.rule_lists():
         results += check_custom_rules(repository, commit)
     return results
+
+
+def find_starting_point(repository: Repository, config: Config) -> str:
+    return repository.starting_point(config.values[BASE] or repository.default_base())
 
 
 if __name__ == "__main__":

@@ -20,8 +20,8 @@ MAX_AGE_SECONDS = 24 * 60 * 60
 @dataclass
 class SavedReview:
     root: Path
-    options: dict[str, Any]  # os parâmetros da linha de comando
-    warning: str  # o aviso da versão do Godot
+    config: dict[str, Any]  # o que a configuração tem de diferente do padrão
+    header: str  # o que vem antes dos resultados na lista final
     results: list[Result]
 
 

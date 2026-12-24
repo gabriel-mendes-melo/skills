@@ -6,7 +6,7 @@ Skills do Claude Code empacotadas como o plugin `gabriel-mendes-skills`.
 
 | Skill | O que faz |
 | --- | --- |
-| `godot-style-review` | Confere se as mudanças da branch atual seguem o style guide oficial do Godot. Com `--custom-rules`, confere também regras que não estão nele, como não deixar código morto. Com `--no-official-style-guide`, não confere o guia oficial. Com `--disable-rules`, não confere as regras indicadas. |
+| `godot-style-review` | Confere se as mudanças da branch atual seguem o style guide oficial do Godot. Pode conferir também regras que não estão nele, como não deixar código morto. |
 
 ## Instalação
 
@@ -23,15 +23,32 @@ A skill fica disponível como:
 /gabriel-mendes-skills:godot-style-review
 ```
 
-Para não conferir algumas regras, passe os nomes delas, separados por espaço:
-
-```
-/gabriel-mendes-skills:godot-style-review --disable-rules line-length quotes
-```
-
-O nome da regra aparece entre colchetes em cada resultado, depois da seção: em `[Numbers: omitted-zero]`, é `omitted-zero`. Um nome errado mostra a lista de todas as regras. O fim do resultado diz quais regras estão desligadas.
-
 As dependências da `godot-style-review` estão no campo `compatibility` do [SKILL.md](skills/godot-style-review/SKILL.md) dela.
+
+## Configuração
+
+Para mudar o que a `godot-style-review` confere, use `--config` com um ou mais `nome=valor`. Ela grava a mudança e faz a revisão:
+
+```
+/gabriel-mendes-skills:godot-style-review --config custom-rules=on line-length=off quotes=off
+```
+
+Para só gravar, sem revisar, use `--config-only`. Sem nenhum `nome=valor`, ele só mostra a configuração.
+
+| Nome | Valor | Padrão |
+| --- | --- | --- |
+| `official-style-guide` | `on` ou `off`: conferir o guia oficial | `on` |
+| `custom-rules` | `on` ou `off`: conferir as regras que não estão no guia | `off` |
+| o nome de uma regra, como `quotes` | `on` ou `off`: conferir a regra, se o grupo dela estiver ligado | `on` |
+| `max-problems` | máximo de problemas mostrados | `100` |
+| `max-questions` | máximo de perguntas que a IA responde | `100` |
+| `base` | a branch de comparação. Com `base=`, volta ao padrão | a branch padrão do remoto |
+
+- **Vale até mudar de novo:** uma regra desligada só volta com `on`.
+- **Vale para todos no projeto:** a configuração fica no `godot-style-review.json`, ao lado do `project.godot`. Faça o commit dele. A skill não faz.
+- **Nome da regra:** aparece entre colchetes em cada resultado, depois da seção. Em `[Numbers: omitted-zero]`, é `omitted-zero`. Um nome errado mostra todos os que existem.
+
+O fim do resultado diz quais regras estão desligadas.
 
 ## Atualização
 
@@ -62,6 +79,7 @@ O código fica em [scripts/](skills/godot-style-review/scripts), e os documentos
 | `godot_style_review.py` | O comando: lê os parâmetros e chama o resto. Comece a ler por aqui. |
 | `report.py` | Monta a lista em markdown, com as linhas do guia, e aplica as respostas. |
 | `saved_review.py` | Guarda o resultado do `--reviews` num arquivo e o lê no `--answers`, que assim não confere tudo de novo. Cada execução tem os seus arquivos. |
+| `config.py` | Lê, muda e grava a configuração do projeto. |
 | `linter.py` | Roda as regras nas mudanças da branch. |
 | `rule_index.py` | O índice: uma linha para cada regra, com o método que a confere. O programa só confere as regras por ele. |
 | `rules/` | As regras, em `official_style_guide/` e `custom_rules/`. Um grupo não usa o outro. O que elas usam de apoio fica em `utils/`. |
@@ -82,7 +100,7 @@ O `script=` diz o que o método recebe, um arquivo `.gd`. Os outros são `scene=
 
 **Mudanças comuns:**
 
-- **Desligar uma regra para todos, por padrão:** troque o `True` dela por `False` no [rule_index.py](skills/godot-style-review/scripts/rule_index.py). Os testes continuam passando.
+- **Mudar o padrão de uma regra, em todos os projetos:** troque o `True` dela por `False` no [rule_index.py](skills/godot-style-review/scripts/rule_index.py). Os testes continuam passando.
 - **Criar uma regra num arquivo que já existe:** crie a `Rule`, confira-a a partir do `check()` e ponha uma linha no índice.
 - **Criar um arquivo de regras:** copie o formato de um pequeno, como o [one_statement.py](skills/godot-style-review/scripts/rules/official_style_guide/one_statement.py), e ponha uma linha no índice para cada regra. Os testes acusam a regra que ficar fora dele.
 
