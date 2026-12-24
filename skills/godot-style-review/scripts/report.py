@@ -31,9 +31,11 @@ class Report:
         max_problems: int,
         max_questions: int,
         has_both: bool,  # o guia oficial e as regras personalizadas, cada um com a sua lista
+        disabled_rules: list[str],  # os nomes das regras desligadas nas listas conferidas
     ):
         self.root = root
         self.has_both = has_both
+        self.disabled_rules = disabled_rules
         self.max_problems = max_problems
         self.max_questions = max_questions
         self.links = guide_links()
@@ -50,8 +52,8 @@ class Report:
         return f"{self._listing(reviews)}{len(reviews)} {REVIEW}\n"
 
     def full(self) -> str:
-        """Todos os resultados, a contagem e os avisos."""
-        return f"{self._lists()}{self._count()}\n{self._warnings()}"
+        """Todos os resultados, a contagem, as regras desligadas e os avisos."""
+        return f"{self._lists()}{self._count()}\n{self._disabled()}{self._warnings()}"
 
     def answer(self, texts: list[str]) -> None:
         """Aplica respostas como `1=sim`. Os números são os da saída do `--reviews`."""
@@ -115,6 +117,11 @@ class Report:
     def _count(self) -> str:
         levels = [finding.level for _, finding in self.results]
         return ", ".join(f"{levels.count(level)} {level}" for level in LEVELS)
+
+    def _disabled(self) -> str:
+        if not self.disabled_rules:
+            return ""
+        return f"\nregras desligadas: {', '.join(self.disabled_rules)}\n"
 
     def _warnings(self) -> str:
         text = ""

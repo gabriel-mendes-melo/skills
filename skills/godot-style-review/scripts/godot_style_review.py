@@ -42,8 +42,8 @@ Exemplo da saída, em markdown:
 Cada lista traz primeiro os `obrigatório`, depois os `recomendado` e os `a revisar`. Os dois
 primeiros, juntos, param em `MAX_PROBLEMS`, ou no número dado em `--max-problems`. Os `a revisar`
 param em `MAX_QUESTIONS`, ou no número dado em `--max-questions`. Um aviso no fim diz quantos
-ficaram de fora. Um `a revisar` que virou `obrigatório` pela resposta não conta para o
-`--max-problems`.
+ficaram de fora, e outra linha, quais regras estão desligadas. Um `a revisar` que virou
+`obrigatório` pela resposta não conta para o `--max-problems`.
 
 No `--answers`, "sim" tira o item da lista, "não" o troca por `obrigatório` e "dúvida" o mantém. A
 lista final fica num arquivo da pasta temporária do sistema, e a saída mostra o caminho dele.
@@ -67,7 +67,7 @@ from pathlib import Path
 # Sem isso, os imports abaixo criariam pastas `__pycache__` na skill.
 sys.dont_write_bytecode = True
 
-from findings import REQUIRED, CheckError, Result
+from findings import REQUIRED, CheckError, Result, RuleList
 from git import Repository
 from linter import check_custom_rules, check_official_style_guide
 from project import find_project_root
@@ -145,7 +145,10 @@ def review_branch(root: Path, arguments: argparse.Namespace) -> int:
     print(warning, end="", flush=True)
     results = check_branch(Repository(root), arguments)
     has_both = arguments.official_style_guide and arguments.custom_rules
-    report = Report(root, results, arguments.max_problems, arguments.max_questions, has_both)
+    disabled = [name for rules in chosen_lists(arguments) for name in rules.disabled_names()]
+    report = Report(
+        root, results, arguments.max_problems, arguments.max_questions, has_both, disabled
+    )
     if arguments.reviews:
         print(report.reviews(), end="")
         return 0
@@ -165,10 +168,18 @@ def validate(arguments: argparse.Namespace) -> None:
         raise CheckError("o --max-problems precisa ser 1 ou mais")
     if not arguments.official_style_guide and not arguments.custom_rules:
         raise CheckError("nenhuma regra ligada; use o --official-style-guide ou o --custom-rules")
-    guide_on = arguments.official_style_guide and OFFICIAL_STYLE_GUIDE.has_enabled_rules()
-    custom_on = arguments.custom_rules and CUSTOM_RULES.has_enabled_rules()
-    if not guide_on and not custom_on:
+    if not any(rules.has_enabled_rules() for rules in chosen_lists(arguments)):
         raise CheckError("nenhuma regra ligada; tire alguma do --disable-rules")
+
+
+def chosen_lists(arguments: argparse.Namespace) -> list[RuleList]:
+    """As listas de regras que esta execução confere."""
+    lists = []
+    if arguments.official_style_guide:
+        lists.append(OFFICIAL_STYLE_GUIDE)
+    if arguments.custom_rules:
+        lists.append(CUSTOM_RULES)
+    return lists
 
 
 def check_branch(repository: Repository, arguments: argparse.Namespace) -> list[Result]:

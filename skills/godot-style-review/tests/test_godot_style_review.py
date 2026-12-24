@@ -211,6 +211,20 @@ class BranchTest(GitTestCase):
         result = self.run_script(arguments=("--answers", *option))
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
 
+    def test_shows_the_disabled_rules(self):
+        self.write("a.gd", "extends Node\n")
+        self.assertNotIn("regras desligadas", self.run_script().stdout)
+        # A dead-code só aparece quando as regras personalizadas são conferidas.
+        option = ("--disable-rules", "dead-code", "signal-tense", "quotes", "quotes")
+        output = self.run_script(arguments=option).stdout
+        self.assertTrue(output.endswith("\n\nregras desligadas: quotes, signal-tense\n"), output)
+        output = self.run_script(arguments=("--custom-rules", *option)).stdout
+        self.assertIn("\nregras desligadas: quotes, signal-tense, dead-code\n", output)
+        result = self.run_script(arguments=("--answers", *option))
+        path = re.fullmatch(r"lista final: \[.+\]\((.+)\)\n", result.stdout).group(1)
+        final = Path(unquote(path)).read_text(encoding="utf-8")
+        self.assertIn("\nregras desligadas: quotes, signal-tense\n", final)
+
     def test_disables_custom_rules_by_name(self):
         self.write("a.gd", "extends Node\n\n\n" + functions("_b"))
         custom = ("--custom-rules", "--disable-rules", "dead-code")

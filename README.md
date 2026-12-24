@@ -29,7 +29,7 @@ Para não conferir algumas regras, passe os nomes delas, separados por espaço:
 /gabriel-mendes-skills:godot-style-review --disable-rules line-length quotes
 ```
 
-O nome da regra aparece entre colchetes em cada resultado, depois da seção: em `[Numbers: omitted-zero]`, é `omitted-zero`. Um nome errado mostra a lista de todas as regras.
+O nome da regra aparece entre colchetes em cada resultado, depois da seção: em `[Numbers: omitted-zero]`, é `omitted-zero`. Um nome errado mostra a lista de todas as regras. O fim do resultado diz quais regras estão desligadas.
 
 As dependências da `godot-style-review` estão no campo `compatibility` do [SKILL.md](skills/godot-style-review/SKILL.md) dela.
 

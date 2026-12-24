@@ -150,6 +150,9 @@ class RuleList:
     def has_enabled_rules(self) -> bool:
         return bool(self._enabled_rules())
 
+    def disabled_names(self) -> list[str]:
+        return [entry.rule.id for entry in self.entries if not entry.enabled]
+
     def _enabled_rules(self) -> set[Rule]:
         return {entry.rule for entry in self.entries if entry.enabled}
 
