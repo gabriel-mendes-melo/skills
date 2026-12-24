@@ -182,6 +182,22 @@ class BranchTest(GitTestCase):
         self.assertIn("    signal score_changed\n\n--- fim da seção ---\n\n1. [a.gd:3]", output)
         self.assertEqual(2, output.count("   - guia: 4.8.rst:733, seção Signals\n"))
 
+    def test_reviews_say_what_to_read(self):
+        code = "extends AddonButton\n\nsignal b\nvar _c = 1\n\n\nfunc _pressed():\n\t_c += 1\n"
+        self.write("a.gd", code + "\t#print(1)\n\t#print(2)\n")
+        self.write("d.gd", "extends Node\n\n\nfunc _ready():\n\tprint(foo()._c)\n")
+        self.configure("custom-rules=on")
+        output, path = self.start_review()
+        items = re.findall(r"   - leia: (.*)\n   - se não: .*: ([\w-]+)\]\n", output)
+        found = {rule: read for read, rule in items}
+        self.assertEqual("nada", found["signal-tense"], output)
+        self.assertEqual("a.gd, linhas 9 a 10", found["comment-content"], output)
+        self.assertEqual("a.gd; d.gd", found["member-variable"], output)
+        self.assertEqual("a.gd", found["dead-code"], output)
+        self.assertEqual(output.count("   - a revisar: "), output.count("   - leia: "))
+        answers = [f"{number}=dúvida" for number in re.findall(r"^(\d+)\. ", output, re.M)]
+        self.assertNotIn("leia:", self.final_list(path, *answers))
+
     def test_reviews_at_the_same_time_do_not_mix(self):
         self.write("a.gd", "extends Node\n\nsignal door_open\n")
         _, first = self.start_review()

@@ -37,7 +37,9 @@ def _ask(file: SourceFile, member: Declaration, user: str, findings: Findings) -
         question += f" O nome também aparece em {places}"
     problem = f"só `{user}` usa `{name}`, e o valor não precisa sobreviver fora dele"
     solution = f"declare `{name}` dentro de `{user}`"
-    findings.review(MEMBER_VARIABLE, member.line, question, problem, solution)
+    findings.review(
+        MEMBER_VARIABLE, member.line, question, problem, solution, other_files=tuple(others)
+    )
 
 
 def _uses(file: SourceFile, user: Declaration, name: str) -> bool:

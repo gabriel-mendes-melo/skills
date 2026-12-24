@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from findings import CheckError, Findings, Rule
+from findings import READ_SPAN, CheckError, Findings, Rule
 from parser import KEYWORDS, Script, Token, tokenize
 from rules.official_style_guide.line_length import SOFT_LIMIT
 from rules.utils.source_file import SourceFile
@@ -102,7 +102,9 @@ def _ask_about_content(block: list[Token], findings: Findings) -> None:
         problem = f"{comment} é um texto sem espaço depois do `#`"
         solution = "ponha um espaço depois do `#`"
     span = (first.line, last.line)
-    findings.review(COMMENT_CONTENT, first.line, question, problem, solution, span)
+    findings.review(
+        COMMENT_CONTENT, first.line, question, problem, solution, span, reads=READ_SPAN
+    )
 
 
 def _is_unclear(content: str) -> bool:

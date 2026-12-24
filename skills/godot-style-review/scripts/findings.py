@@ -25,6 +25,11 @@ REQUIRED = "obrigatório"
 RECOMMENDED = "recomendado"
 REVIEW = "a revisar"
 
+# O que é preciso ler do próprio arquivo para responder a um `a revisar`.
+READ_NOTHING = "nada"  # a pergunta já traz tudo
+READ_SPAN = "trecho"  # só as linhas do `span`
+READ_FILE = "arquivo"
+
 
 @dataclass(eq=False)
 class Rule:
@@ -50,6 +55,9 @@ class Finding:
     span: tuple[int, int] | None = None
     # O texto da linha `se não`. Só os `a revisar` têm.
     problem: str = ""
+    # Só os `a revisar` usam: o que ler do próprio arquivo e que outros arquivos ler.
+    reads: str = READ_FILE
+    other_files: tuple[str, ...] = ()
 
 
 # Um resultado e o caminho do arquivo dele.
@@ -91,9 +99,13 @@ class Findings:
         problem: str,
         solution: str,
         span: tuple[int, int] | None = None,
+        reads: str = READ_FILE,
+        other_files: tuple[str, ...] = (),
     ) -> None:
         """Adiciona um `a revisar`. "Sim" para a pergunta quer dizer que o código segue a regra."""
-        self._add(Finding(line, REVIEW, question, rule, solution, span, problem))
+        self._add(
+            Finding(line, REVIEW, question, rule, solution, span, problem, reads, other_files)
+        )
 
     def lines_with(self, rules: tuple[Rule, ...]) -> set[int]:
         """As linhas que já têm resultado de alguma destas regras."""

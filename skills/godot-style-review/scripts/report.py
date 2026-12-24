@@ -9,7 +9,16 @@ from pathlib import Path
 from urllib.parse import quote
 
 from config import LIMITS, MAX_PROBLEMS, MAX_QUESTIONS, Config
-from findings import RECOMMENDED, REQUIRED, REVIEW, CheckError, Finding, Result
+from findings import (
+    READ_NOTHING,
+    READ_SPAN,
+    RECOMMENDED,
+    REQUIRED,
+    REVIEW,
+    CheckError,
+    Finding,
+    Result,
+)
 from project import godot_version
 from rule_index import CUSTOM_RULES, OFFICIAL_STYLE_GUIDE
 
@@ -48,7 +57,7 @@ class Report:
             for title, section in sections.items()
         )
         for number, result in enumerate(reviews, 1):
-            text += f"{number}. {self._result_text(result, names_section=True)}\n"
+            text += f"{number}. {self._result_text(result, for_agent=True)}\n"
         return f"{text}{len(reviews)} {REVIEW}\n"
 
     def full(self) -> str:
@@ -89,26 +98,42 @@ class Report:
         items = enumerate(results, start)
         return header + "".join(f"{i}. {self._result_text(result)}\n" for i, result in items)
 
-    def _result_text(self, result: Result, names_section: bool = False) -> str:
-        """Um resultado em markdown, sem o número."""
+    def _result_text(self, result: Result, for_agent: bool = False) -> str:
+        """Um resultado em markdown, sem o número. `for_agent` mostra o que ler para responder."""
         path, finding = result
         rule = f"[{finding.rule.section}: {finding.rule.id}]"
         lines = [self._place(path, finding)]
         if finding.problem:
             lines.append(f"{finding.level}: {finding.message}")
+            if for_agent:
+                lines.append(f"leia: {self._reads(path, finding)}")
             lines.append(f"se não: {finding.problem} {rule}")
         else:
             lines.append(f"{finding.level}: {finding.message} {rule}")
         lines.append(f"solução: {finding.solution}")
         if finding.rule.quote:
             place = self.places[finding.rule.quote]
-            section = f", seção {place.title}" if names_section else ""
+            section = f", seção {place.title}" if for_agent else ""
             lines.append(f"guia: {place.link}{section}")
         return "\n   - ".join(lines) + "\n"
 
-    def _place(self, path: str, finding: Finding) -> str:
+    def _reads(self, path: str, finding: Finding) -> str:
+        """O que ler para responder à pergunta."""
+        places = [self._file(other) for other in finding.other_files]
+        if finding.reads == READ_SPAN:
+            first, last = finding.span
+            lines = f"linha {first}" if first == last else f"linhas {first} a {last}"
+            places.insert(0, f"{self._file(path)}, {lines}")
+        elif finding.reads != READ_NOTHING:
+            places.insert(0, self._file(path))
+        return "; ".join(places) or "nada"
+
+    def _file(self, path: str) -> str:
         # O caminho parte da pasta atual para o link abrir a partir dela.
-        file = Path(os.path.relpath(self.root / path)).as_posix()
+        return Path(os.path.relpath(self.root / path)).as_posix()
+
+    def _place(self, path: str, finding: Finding) -> str:
+        file = self._file(path)
         if finding.line:
             return markdown_link(f"{file}:{finding.line}", f"{file}#L{finding.line}")
         return markdown_link(file, file)

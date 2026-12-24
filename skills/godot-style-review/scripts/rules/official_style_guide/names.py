@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from findings import Findings, Rule
+from findings import READ_NOTHING, Findings, Rule
 from parser import Statement, Token, Variable
 from rules.utils.name_format import (
     CONSTANT_CASE,
@@ -100,7 +100,7 @@ def _ask_about_acronym(rule: Rule, name: str, line: int, findings: Findings) -> 
     question = f"`{name}` é uma sigla?"
     problem = f"`{name}` está todo em maiúsculas, mas não é uma sigla"
     solution = f"renomeie para `{to_pascal_case(name)}`"
-    findings.review(rule, line, question, problem, solution)
+    findings.review(rule, line, question, problem, solution, reads=READ_NOTHING)
 
 
 def _check_declared_names(statement: Statement, findings: Findings) -> None:
@@ -117,13 +117,17 @@ def _check_declared_names(statement: Statement, findings: Findings) -> None:
             question = f"o sinal `{name.text}` está no passado?"
             problem = f"o sinal `{name.text}` não está no passado"
             solution = "troque por um nome no passado"
-            findings.review(SIGNAL_TENSE, name.line, question, problem, solution)
+            findings.review(
+                SIGNAL_TENSE, name.line, question, problem, solution, reads=READ_NOTHING
+            )
         elif keyword.text == "enum":
             _check_name(ENUM_NAME, name, PASCAL_CASE, "do enum", findings)
             question = f"o nome do enum `{name.text}` está no singular?"
             problem = f"o nome do enum `{name.text}` não está no singular"
             solution = "troque por um nome no singular"
-            findings.review(ENUM_SINGULAR, name.line, question, problem, solution)
+            findings.review(
+                ENUM_SINGULAR, name.line, question, problem, solution, reads=READ_NOTHING
+            )
 
 
 # Variáveis e constantes

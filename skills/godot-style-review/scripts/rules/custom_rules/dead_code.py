@@ -48,7 +48,8 @@ def _check_member(
     what = f"{kind} `{name}`"
     if doubts:
         question = f"{what} é {action} em algum destes lugares: {_places(doubts)}?"
-        _ask_if_dead(findings, member.line, what, action, question)
+        others = tuple(sorted({use.path for use in doubts} - {scope.path}))
+        _ask_if_dead(findings, member.line, what, action, question, others)
     elif member.kind == "func" and _is_from_engine(usage, scope, name) is None:
         question = f"`{name}` sobrescreve um método do Godot?"
         _ask_if_dead(findings, member.line, what, action, question)
@@ -60,8 +61,17 @@ def _add_dead(findings: Findings, line: int, what: str, action: str) -> None:
     findings.required(DEAD_CODE, line, f"{what} nunca é {action}", f"apague {what}")
 
 
-def _ask_if_dead(findings: Findings, line: int, what: str, action: str, question: str) -> None:
-    findings.review(DEAD_CODE, line, question, f"{what} nunca é {action}", f"apague {what}")
+def _ask_if_dead(
+    findings: Findings,
+    line: int,
+    what: str,
+    action: str,
+    question: str,
+    other_files: tuple[str, ...] = (),
+) -> None:
+    problem = f"{what} nunca é {action}"
+    solution = f"apague {what}"
+    findings.review(DEAD_CODE, line, question, problem, solution, other_files=other_files)
 
 
 def _places(uses: list[Use]) -> str:

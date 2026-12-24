@@ -16,8 +16,8 @@ argument-hint: "[--config <nome=valor ...>] [--config-only <nome=valor ...>]"
    - Se o comando não rodar porque falta o `python`, diga que a skill precisa do Python 3.11 ou mais novo, disponível como `python`, e pare.
 3. Para cada item `a revisar`:
    1. Se o item tiver a linha `guia:`, use a seção do guia que ela indica. O texto dela está no começo da saída.
-   2. Leia inteiros o arquivo do item e os arquivos citados na linha `a revisar`.
-   3. Responda à pergunta da linha `a revisar` com `sim` ou `não`. Se não der para saber pelos arquivos lidos nem pelo guia, responda `dúvida`.
+   2. Leia o que está na linha `leia:`, e só isso: o arquivo inteiro ou, se houver linhas, só elas. Com `nada`, a pergunta basta. Não releia o que já leu nesta revisão.
+   3. Responda à pergunta da linha `a revisar` com `sim` ou `não`. Se não der para saber pelo que leu nem pelo guia, responda `dúvida`.
 4. Na mesma pasta, rode `python "<pasta desta skill>/scripts/godot_style_review.py" --answers "<arquivo da linha revisão:>" <número do item>=<resposta>`, com uma resposta para cada item, como em `1=sim 2=não 3=dúvida`.
    - Se não houver nenhum item, rode o comando só com `--answers` e o arquivo.
    - Não acrescente os parâmetros da skill: a configuração já está guardada no arquivo.
