@@ -39,12 +39,8 @@ import sys
 if sys.version_info < (3, 11):
     sys.exit("erro: este script precisa do Python 3.11 ou mais novo")
 
-import argparse
-import os
 import re
-import traceback
 from pathlib import Path
-from urllib.parse import quote
 
 # O arquivo comum às skills fica na pasta `scripts` do plugin.
 sys.dont_write_bytecode = True
@@ -55,10 +51,14 @@ from gdscript_diff import (
     CLASS_SPECIFIC_VIRTUALS,
     ENGINE_VIRTUALS,
     KEYWORDS,
+    MAX_RESULTS,
     NOT_UTF8_RE,
     OPENERS,
     POSTFIX_PRECEDENCE,
     PRECEDENCE,
+    RECOMMENDED,
+    REQUIRED,
+    REVIEW,
     TAB_WIDTH,
     TERNARY_PRECEDENCE,
     VALUE_ENDINGS,
@@ -81,20 +81,21 @@ from gdscript_diff import (
     is_boolean_operator,
     is_code,
     keep_from_branch,
+    markdown_link,
     names_in,
     operator_at,
     parameters,
+    print_results,
     read_declaration,
     read_declarations,
     read_groups,
     read_script,
     read_text,
     read_variable,
+    run,
+    script_uids,
     tokenize,
 )
-
-# Máximo de resultados mostrados por execução, quando não há `--max-results`.
-MAX_RESULTS = 30
 
 GUIDE_VERSION = (4, 8)
 GUIDE_PATH = (
@@ -287,10 +288,6 @@ GUIDE_QUOTES = {
 }
 # A ordem das propriedades e a dos métodos são a mesma regra, em seções diferentes do guia.
 PROPERTIES_ORDER_QUOTE = "Write signal declarations, followed by properties"
-
-REQUIRED = "obrigatório"
-RECOMMENDED = "recomendado"
-REVIEW = "a revisar"
 
 HARD_LINE_LIMIT = 100
 # "If you can, try to keep lines under 80 characters" (seção Line length do guia).
@@ -1828,11 +1825,7 @@ class ProjectChecker:
         code = {p: read_text(self.root, p) for p in paths if is_code(p)}
         words = {p: names_in(p, text) for p, text in code.items()}
         texts = {p: text for p, text in code.items() if p.endswith(".gd")}
-        uids = {
-            read_text(self.root, path).strip(): path.removesuffix(".uid")
-            for path in paths
-            if path.endswith((".gd.uid", ".cs.uid"))
-        }
+        uids = script_uids(self.root, paths)
         self.project = Project(words, uids, texts)
 
         old_words, old_texts = dict(words), dict(texts)
@@ -1902,82 +1895,38 @@ def quote_for(finding: Finding) -> str:
     return GUIDE_QUOTES[finding.rule]
 
 
-def markdown_link(text: str, target: str) -> str:
-    return f"[{text}]({quote(target, safe='/:#')})"
-
-
 def report(root: Path, results: list[tuple[str, Finding]], max_results: int) -> None:
     links = guide_links()
-    levels = {}
-    for path, finding in results:
-        # O caminho parte da pasta atual para o link abrir a partir dela.
-        file = Path(os.path.relpath(root / path)).as_posix()
-        if finding.line:
-            place = markdown_link(f"{file}:{finding.line}", f"{file}#L{finding.line}")
-        else:
-            place = markdown_link(file, file)
-        text = (
-            f"{place}\n"
-            f"   - {finding.level}: {finding.message} [{finding.section}: {finding.rule}]\n"
-            f"   - guia: {links[quote_for(finding)]}\n"
-        )
-        levels.setdefault(text, finding.level)
-    shown = list(levels.items())[:max_results]
-    counts = {REQUIRED: 0, RECOMMENDED: 0, REVIEW: 0}
-    if shown:
-        print(f"guia: {markdown_link(GUIDE_PATH.name, GUIDE_PATH.as_posix())}\n")
-    for number, (text, level) in enumerate(shown, 1):
-        counts[level] += 1
-        print(f"{number}. {text}")
-    print(", ".join(f"{count} {level}" for level, count in counts.items()))
-    if len(shown) < len(levels):
+    print_results(
+        root,
+        results,
+        max_results,
+        header=f"guia: {markdown_link(GUIDE_PATH.name, GUIDE_PATH.as_posix())}",
+        detail=lambda finding: f"guia: {links[quote_for(finding)]}",
+    )
+
+
+def check_branch(root: Path, base: str | None, max_results: int) -> list[tuple[str, Finding]]:
+    version = godot_version(root)
+    if version is not None and version > GUIDE_VERSION:
         print(
-            f"\naviso: há mais resultados além destes {max_results}; "
-            "resolva estes e rode de novo para ver os próximos"
+            f"aviso: o projeto usa o Godot {version[0]}.{version[1]}, "
+            f"mas o script segue o guia do {GUIDE_VERSION[0]}.{GUIDE_VERSION[1]}: "
+            f"{GUIDE_URL}\n",
+            flush=True,
         )
-    if max_results > MAX_RESULTS:
-        print(
-            f"\naviso: acima de {MAX_RESULTS} resultados por vez, a revisão pode ter mais erros"
-        )
+    results = ProjectChecker(root, base).check()
+    report(root, results, max_results)
+    return results
 
 
 def main() -> int:
-    for stream in (sys.stdout, sys.stderr):
-        stream.reconfigure(encoding="utf-8", errors="backslashreplace")
-    parser = argparse.ArgumentParser(
+    return run(
+        check_branch,
         description="Confere se as mudanças da branch seguem o GDScript style guide do Godot.",
         epilog=f"Guia {'.'.join(map(str, GUIDE_VERSION))}: {GUIDE_URL}",
+        max_results=MAX_RESULTS,
     )
-    parser.add_argument("--base", help="branch de comparação; sem ela, a padrão do remoto")
-    parser.add_argument(
-        "--max-results",
-        type=int,
-        default=MAX_RESULTS,
-        help="máximo de resultados mostrados; o padrão é %(default)s",
-    )
-    arguments = parser.parse_args()
-    try:
-        if arguments.max_results < 1:
-            raise CheckError("o --max-results precisa ser 1 ou mais")
-        root = find_project_root(Path.cwd())
-        version = godot_version(root)
-        if version is not None and version > GUIDE_VERSION:
-            print(
-                f"aviso: o projeto usa o Godot {version[0]}.{version[1]}, "
-                f"mas o script segue o guia do {GUIDE_VERSION[0]}.{GUIDE_VERSION[1]}: "
-                f"{GUIDE_URL}\n",
-                flush=True,
-            )
-        results = ProjectChecker(root, arguments.base).check()
-        report(root, results, arguments.max_results)
-    except CheckError as error:
-        print(f"erro: {error}", file=sys.stderr)
-        return 2
-    except Exception as error:
-        traceback.print_exc()
-        print(f"erro: falha inesperada no script: {error!r}", file=sys.stderr)
-        return 2
-    return 1 if any(finding.level == REQUIRED for _, finding in results) else 0
 
 
 if __name__ == "__main__":

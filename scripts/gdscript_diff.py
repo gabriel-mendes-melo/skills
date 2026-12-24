@@ -1,16 +1,30 @@
-"""Lê código GDScript e descobre o que a branch atual mudou num projeto Godot.
+"""Parte comum aos scripts das skills que revisam GDScript.
 
-Não confere nada: é a parte comum aos scripts das skills que revisam GDScript.
+Lê o código, descobre o que a branch atual mudou num projeto Godot e mostra os resultados. Não tem
+regra nenhuma: cada script traz as suas.
 """
 
 from __future__ import annotations
 
+import argparse
 import difflib
+import os
 import posixpath
 import re
 import subprocess
+import sys
+import traceback
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import quote
+
+REQUIRED = "obrigatório"
+RECOMMENDED = "recomendado"
+REVIEW = "a revisar"
+
+# Máximo de resultados mostrados por execução, quando não há `--max-results`.
+MAX_RESULTS = 30
 
 TAB_WIDTH = 4
 
@@ -834,6 +848,10 @@ class Repository:
         paths = self._paths("ls-files", "-z", "--cached", "--others", "--exclude-standard")
         return sorted({path for path in paths if (self.root / path).is_file()})
 
+    def files_at(self, commit: str) -> list[str]:
+        """Os arquivos do projeto naquele commit."""
+        return self._paths("ls-tree", "-r", "-z", "--name-only", commit)
+
     def old_text(self, commit: str, path: str) -> str:
         return self._output("show", f"{commit}:./{path}").decode("utf-8", "surrogateescape")
 
@@ -923,6 +941,15 @@ def godot_version(root: Path) -> tuple[int, int] | None:
     return (int(version.group(1)), int(version.group(2))) if version else None
 
 
+def script_uids(root: Path, paths: list[str]) -> dict[str, str]:
+    """Caminho do script de cada `uid://`."""
+    return {
+        read_text(root, path).strip(): path.removesuffix(".uid")
+        for path in paths
+        if path.endswith((".gd.uid", ".cs.uid"))
+    }
+
+
 def is_code(path: str) -> bool:
     return path.endswith((".gd", ".tscn"))
 
@@ -941,7 +968,7 @@ class Project:
 
     def __post_init__(self) -> None:
         self._scripts: dict[str, Script | None] = {}
-        self._class_paths = {
+        self.class_paths = {
             name: path
             for path, text in self.texts.items()
             for name in re.findall(r"^(?:@.*[ \t])?class_name[ \t]+(\w+)", text, re.M)
@@ -952,13 +979,13 @@ class Project:
 
     def inherited_methods(self, path: str, owner: Declaration | None) -> set[str]:
         """Métodos que a classe herda de outros scripts do projeto."""
-        script = self._script(path)
+        script = self.script(path)
         if script is None:
             return set()
         methods: set[str] = set()
         seen = set()
         statements = [owner.statement, *owner.statement.children[:1]] if owner else script.root
-        while (parent := self._parent(path, statements)) is not None:
+        while (parent := self.parent(path, statements)) is not None:
             path, body, statements = parent
             if id(body) in seen:
                 break
@@ -970,7 +997,7 @@ class Project:
             }
         return methods
 
-    def _script(self, path: str) -> Script | None:
+    def script(self, path: str) -> Script | None:
         if path not in self._scripts:
             try:
                 self._scripts[path] = Script(self.texts[path]) if path in self.texts else None
@@ -978,7 +1005,7 @@ class Project:
                 self._scripts[path] = None
         return self._scripts[path]
 
-    def _parent(
+    def parent(
         self, path: str, statements: list[Statement]
     ) -> tuple[str, list[Statement], list[Statement]] | None:
         """Caminho, corpo e instruções com o `extends` da classe de cima, se for do projeto."""
@@ -986,15 +1013,15 @@ class Project:
         if reference is None:
             return None
         if reference.kind == "name":
-            script = self._script(path)
+            script = self.script(path)
             for member in read_declarations(script.root) if script else []:
                 if member.kind == "class" and member.name and member.name.text == reference.text:
                     body = member.statement.children
                     return path, body, [member.statement, *body[:1]]
-            target = self._class_paths.get(reference.text)
+            target = self.class_paths.get(reference.text)
         else:
             target = self._script_path(reference.text.strip("\"'"), path)
-        script = self._script(target) if target else None
+        script = self.script(target) if target else None
         return (target, script.root, script.root) if script else None
 
     @staticmethod
@@ -1017,3 +1044,87 @@ class Project:
         if reference.startswith("res://"):
             return reference.removeprefix("res://")
         return posixpath.normpath(posixpath.join(posixpath.dirname(path), reference))
+
+
+# --------------------------------------------------------------------------------------------------
+# Execução e saída
+# --------------------------------------------------------------------------------------------------
+
+
+def markdown_link(text: str, target: str) -> str:
+    return f"[{text}]({quote(target, safe='/:#')})"
+
+
+def print_results(
+    root: Path,
+    results: list[tuple[str, Finding]],
+    max_results: int,
+    header: str = "",
+    detail: Callable[[Finding], str] | None = None,
+) -> None:
+    """Mostra os resultados em markdown. `detail` dá uma linha a mais para cada um."""
+    levels = {}
+    for path, finding in results:
+        # O caminho parte da pasta atual para o link abrir a partir dela.
+        file = Path(os.path.relpath(root / path)).as_posix()
+        if finding.line:
+            place = markdown_link(f"{file}:{finding.line}", f"{file}#L{finding.line}")
+        else:
+            place = markdown_link(file, file)
+        text = (
+            f"{place}\n"
+            f"   - {finding.level}: {finding.message} [{finding.section}: {finding.rule}]\n"
+        )
+        if detail:
+            text += f"   - {detail(finding)}\n"
+        levels.setdefault(text, finding.level)
+    shown = list(levels.items())[:max_results]
+    counts = {REQUIRED: 0, RECOMMENDED: 0, REVIEW: 0}
+    if shown and header:
+        print(f"{header}\n")
+    for number, (text, level) in enumerate(shown, 1):
+        counts[level] += 1
+        print(f"{number}. {text}")
+    print(", ".join(f"{count} {level}" for level, count in counts.items()))
+    if len(shown) < len(levels):
+        print(
+            f"\naviso: há mais resultados além destes {max_results}; "
+            "resolva estes e rode de novo para ver os próximos"
+        )
+    if max_results > MAX_RESULTS:
+        print(
+            f"\naviso: acima de {MAX_RESULTS} resultados por vez, a revisão pode ter mais erros"
+        )
+
+
+def run(
+    check_branch: Callable[[Path, str | None, int], list[tuple[str, Finding]]],
+    description: str,
+    max_results: int,
+    epilog: str = "",
+) -> int:
+    """Lê os argumentos, roda a conferência e devolve o código de saída."""
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+    parser = argparse.ArgumentParser(description=description, epilog=epilog)
+    parser.add_argument("--base", help="branch de comparação; sem ela, a padrão do remoto")
+    parser.add_argument(
+        "--max-results",
+        type=int,
+        default=max_results,
+        help="máximo de resultados mostrados; o padrão é %(default)s",
+    )
+    arguments = parser.parse_args()
+    try:
+        if arguments.max_results < 1:
+            raise CheckError("o --max-results precisa ser 1 ou mais")
+        root = find_project_root(Path.cwd())
+        results = check_branch(root, arguments.base, arguments.max_results)
+    except CheckError as error:
+        print(f"erro: {error}", file=sys.stderr)
+        return 2
+    except Exception as error:
+        traceback.print_exc()
+        print(f"erro: falha inesperada no script: {error!r}", file=sys.stderr)
+        return 2
+    return 1 if any(finding.level == REQUIRED for _, finding in results) else 0
