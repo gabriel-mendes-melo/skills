@@ -1,73 +1,38 @@
-#!/usr/bin/env python3
-"""Confere se as mudanças da branch seguem as regras pessoais do Gabriel para projetos Godot.
+"""Regras para projetos Godot que não estão no style guide oficial.
 
-Estas regras não estão no style guide do Godot: são preferências do Gabriel. O índice `RULES`, logo
-abaixo, é a fonte delas.
-
-Uso, dentro da pasta de um projeto Godot:
-    python gabriel_godot_rules_diff_check.py                  compara com a branch padrão do remoto
-    python gabriel_godot_rules_diff_check.py --base develop   compara com a branch informada
-    python gabriel_godot_rules_diff_check.py --max-results 50 mostra até 50 resultados
-
-Resultados:
-    obrigatório  quebra a regra
-    a revisar    a regra não se resolve só pelos símbolos do código
-
-Exemplo da saída, em markdown:
-    1. [ball/ball.gd:5](ball/ball.gd#L5)
-       - obrigatório: a variável `speed` nunca é lida [Regras pessoais: dead-code]
-
-    1 obrigatório, 0 recomendado, 0 a revisar
-
-O script para em `MAX_RESULTS` resultados, ou no número dado em `--max-results`, e avisa no fim
-quando há mais. Resolva os mostrados e rode de novo para ver os próximos.
-
-Código de saída: 0 sem nenhum obrigatório, 1 com algum obrigatório, 2 quando o script falha.
+O índice `RULES`, logo abaixo, é a fonte delas. Quem as confere é o `godot_style_review.py`, com
+`--custom-rules`.
 """
 
 from __future__ import annotations
 
-import sys
-
-if sys.version_info < (3, 11):
-    sys.exit("erro: este script precisa do Python 3.11 ou mais novo")
-
 import re
 from dataclasses import dataclass, field
-from pathlib import Path
-
-# O arquivo comum às skills fica na pasta `scripts` do plugin.
-sys.dont_write_bytecode = True
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
 
 from gdscript_diff import (
+    ADDONS,
     ASSIGNMENTS,
     CLASS_SPECIFIC_VIRTUALS,
     ENGINE_VIRTUALS,
-    MAX_RESULTS,
     OPENERS,
     REQUIRED,
     REVIEW,
     VALUE_ENDINGS,
-    CheckError,
     Declaration,
     Finding,
     Project,
     Repository,
-    Script,
     Statement,
     Token,
     Variable,
     compare,
     keep_from_branch,
     parameters,
-    print_results,
     read_declarations,
     read_groups,
     read_script,
     read_text,
     read_variable,
-    run,
     script_uids,
 )
 
@@ -82,10 +47,9 @@ RULES = {
     # - Modelos de script (`script_templates`) não contam.
     "dead-code": True,
 }
-SECTION = "Regras pessoais"
+SECTION = "Regras personalizadas"
 
 SCENE_SUFFIXES = (".tscn", ".tres")
-ADDONS = "addons/"
 # O que o Godot troca quando cria um script a partir de um modelo.
 TEMPLATE_RE = re.compile(r"\bextends[ \t]+_BASE_\b|^# meta-\w+:", re.M)
 RESOURCE_PREFIXES = ("res://", "uid://", "user://")
@@ -495,13 +459,23 @@ def check_dead_code(usage: Usage) -> dict[str, list[Finding]]:
     """O código morto de cada arquivo do projeto."""
     results: dict[str, list[Finding]] = {}
 
-    def add(path: str, line: int, level: str, message: str) -> None:
-        finding = Finding(line, level, message, SECTION, "dead-code")
+    def add(path: str, line: int, what: str, action: str, question: str = "") -> None:
+        """Sem `question`, é certo que `what` é código morto."""
+        problem = f"{what} nunca é {action}"
+        finding = Finding(
+            line,
+            REVIEW if question else REQUIRED,
+            question or problem,
+            SECTION,
+            "dead-code",
+            solution=f"apague {what}",
+            problem=problem if question else "",
+        )
         results.setdefault(path, []).append(finding)
 
     for path, names in usage.locals.items():
         for name in names:
-            add(path, name.line, REQUIRED, f"a variável local `{name.text}` nunca é lida")
+            add(path, name.line, f"a variável local `{name.text}`", "lida")
     for scope in usage.classes:
         for member in scope.members:
             if member.kind not in KINDS or is_called_by_others(scope, member):
@@ -510,22 +484,16 @@ def check_dead_code(usage: Usage) -> dict[str, list[Finding]]:
             if is_used:
                 continue
             name = member.name.text
-            what, action = KINDS[member.kind]
+            kind, action = KINDS[member.kind]
+            what = f"{kind} `{name}`"
+            question = ""
             if doubts:
-                places = sorted({(use.path, use.line) for use in doubts})
-                others = f" e em mais {len(places) - 1}" if len(places) > 1 else ""
-                message = (
-                    f"{what} `{name}` é {action} em {places[0][0]}:{places[0][1]}{others}, "
-                    "ou ali é outra coisa com o mesmo nome?"
-                )
-                add(scope.path, member.line, REVIEW, message)
+                lines = sorted({(use.path, use.line) for use in doubts})
+                places = ", ".join(f"`{path}:{line}`" for path, line in lines)
+                question = f"{what} é {action} em algum destes lugares: {places}?"
             elif member.kind == "func" and name in CLASS_SPECIFIC_VIRTUALS:
-                message = (
-                    f"`{name}` sobrescreve um método do Godot? Se não, a função nunca é chamada"
-                )
-                add(scope.path, member.line, REVIEW, message)
-            else:
-                add(scope.path, member.line, REQUIRED, f"{what} `{name}` nunca é {action}")
+                question = f"`{name}` sobrescreve um método do Godot?"
+            add(scope.path, member.line, what, action, question)
     return results
 
 
@@ -551,9 +519,9 @@ def is_source(path: str) -> bool:
     return path.endswith((".gd", ".cs", *SCENE_SUFFIXES))
 
 
-def check_project(root: Path, base: str | None) -> list[tuple[str, Finding]]:
-    repository = Repository(root)
-    commit = repository.starting_point(base or repository.default_base())
+def check_project(repository: Repository, commit: str) -> list[tuple[str, Finding]]:
+    """Os resultados das mudanças feitas depois de `commit`."""
+    root = repository.root
     changes = {change.path: change for change in repository.changes(commit)}
     paths = repository.files()
     texts = {path: read_text(root, path) for path in paths if is_source(path)}
@@ -586,22 +554,3 @@ def check_project(root: Path, base: str | None) -> list[tuple[str, Finding]]:
 
 def check_rules(usage: Usage) -> dict[str, list[Finding]]:
     return check_dead_code(usage) if RULES["dead-code"] else {}
-
-
-def check_branch(root: Path, base: str | None, max_results: int) -> list[tuple[str, Finding]]:
-    results = check_project(root, base)
-    print_results(root, results, max_results)
-    return results
-
-
-def main() -> int:
-    return run(
-        check_branch,
-        description="Confere se as mudanças da branch seguem as regras pessoais do Gabriel "
-        "para projetos Godot.",
-        max_results=MAX_RESULTS,
-    )
-
-
-if __name__ == "__main__":
-    sys.exit(main())

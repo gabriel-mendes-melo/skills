@@ -1,26 +1,24 @@
 #!/usr/bin/env python3
-"""Testes do gdscript_styleguide_diff_check.py.
+"""Testes do official_style_guide.py.
 
 Uso:
-    python test_gdscript_styleguide_diff_check.py
+    python test_official_style_guide.py
 """
 
 from __future__ import annotations
 
 import re
-import subprocess
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
-from urllib.parse import quote, unquote
 
 sys.dont_write_bytecode = True
-sys.path.insert(0, str(Path(__file__).parent))
+SKILL_PATH = Path(__file__).resolve().parent.parent
+sys.path[:0] = [str(SKILL_PATH / "scripts"), str(SKILL_PATH / "official-style-guide")]
 
-import gdscript_styleguide_diff_check as checker
-from gdscript_styleguide_diff_check import RECOMMENDED, REQUIRED, REVIEW
+import official_style_guide as checker
+from gdscript_diff import RECOMMENDED, REQUIRED, REVIEW, Project, Script, names_in
 
 # O que o script acusa em exemplos do guia sem a marca de ruim, e por que está certo.
 EXPECTED_IN_GUIDE = {
@@ -42,9 +40,9 @@ def setUpModule():
 
 def check(code: str, path: str = "a.gd", others: dict[str, str] | None = None):
     texts = {path: code, **(others or {})}
-    words = {p: checker.names_in(p, text) for p, text in texts.items()}
-    project = checker.Project(words, {"uid://base": "base.gd"}, texts)
-    return checker.ScriptChecker(path, checker.Script(code), project).check()
+    words = {p: names_in(p, text) for p, text in texts.items()}
+    project = Project(words, {"uid://base": "base.gd"}, texts)
+    return checker.ScriptChecker(path, Script(code), project).check()
 
 
 def functions(*names: str) -> str:
@@ -63,8 +61,13 @@ def in_function(*lines: str) -> str:
 class RuleTestCase(unittest.TestCase):
     def assert_found(self, rule: str, code: str, *expected: tuple[int, str], **options) -> None:
         with self.subTest(rule=rule, code=code):
-            found = [(f.line, f.level) for f in check(code, **options) if f.rule == rule]
-            self.assertEqual(list(expected), found)
+            findings = [f for f in check(code, **options) if f.rule == rule]
+            self.assertEqual(list(expected), [(f.line, f.level) for f in findings])
+            self.assertTrue(all(f.solution for f in findings), "resultado sem solução")
+            for finding in findings:
+                is_review = finding.level == REVIEW
+                self.assertEqual(is_review, "?" in finding.message, finding.message)
+                self.assertEqual(is_review, bool(finding.problem), finding.message)
 
 
 class FormattingTest(RuleTestCase):
@@ -198,14 +201,21 @@ class NamesTest(RuleTestCase):
     def test_virtual_names(self):
         abstract = "@abstract func attack()\n\n\n@abstract func _run()\n"
         self.assert_found("virtual-name", abstract, (1, REQUIRED))
-        self.assert_found("virtual-name", "func _hook():\n\tpass\n")
-        # Sem uso em outro arquivo, o nome leva `_` por ser virtual ou por ser privado.
+        # O guia não diz que um método só com `pass` deve ser sobrescrito.
         hook = "func hook():\n\tpass\n"
         self.assert_found("virtual-name", hook)
         self.assert_found("private-name", hook, (1, REQUIRED))
         others = {"b.gd": "func _f():\n\ta.hook()\n"}
-        self.assert_found("virtual-name", hook, (1, REVIEW), others=others)
+        self.assert_found("virtual-name", hook, others=others)
         self.assert_found("private-name", hook, others=others)
+
+    def test_member_variable_used_outside(self):
+        code = "var a: int\n\n\nfunc _f():\n\ta = 1\n"
+        self.assert_found("member-variable", code, (1, REVIEW))
+        others = {"b.gd": "func _f():\n\tfoo.a = 2\n"}
+        self.assert_found("member-variable", code, (1, REVIEW), others=others)
+        found = [f for f in check(code, others=others) if f.rule == "member-variable"]
+        self.assertTrue(found[0].message.endswith("? O nome também aparece em `b.gd`"))
 
     def test_private_names(self):
         code = "var a: int\n\n\nfunc b():\n\tfoo()\n"
@@ -233,6 +243,36 @@ class NamesTest(RuleTestCase):
         # O guia só fala de variáveis nesta regra.
         self.assert_found("ambiguous-type", "const A := 0\n")
         self.assert_found("ambiguous-type", "func _a(b := 0):\n\tfoo()\n")
+
+
+class SolutionTest(unittest.TestCase):
+    def test_solutions(self):
+        cases = [
+            ("omitted-zero", "var a = 400.\n", "`400.0`"),
+            ("omitted-zero", "var a = .5\n", "`0.5`"),
+            ("hexadecimal-case", "var a = 0XFB\n", "`0xfb`"),
+            ("missing-separator", "var a = 1234567\n", "`1_234_567`"),
+            ("missing-separator", "var a = 0xfffff8f8\n", "`0xffff_f8f8`"),
+            ("extra-separator", "var a = 1_000.5\n", "`1000.5`"),
+            ("quotes", "var a = 'b'\n", '`"b"`'),
+            ("escaped-quotes", 'var a = "b \\"c\\""\n', "`'b \"c\"'`"),
+            ("operator-spaces", "var a = b+-1\n", "`b + -1`"),
+            ("comma-spaces", "var a = [1,2]\n", "`1, 2`"),
+            ("array-spaces", "var a = [ 4, 5 ]\n", "`[4, 5]`"),
+            ("dict-spaces", 'var a = {"b": 1}\n', '`{ "b": 1 }`'),
+            ("extra-spaces", in_function("foo ( a , b )"), "`foo(a, b)`"),
+            ("type-spaces", "var a:int\n", "`a: int`"),
+            ("parentheses", in_function("if (a):", "\tfoo()"), "`a`"),
+            ("variable-name", "var mySpeed\n", "renomeie para `my_speed`"),
+            ("constant-name", "const maxSpeed = 1\n", "renomeie para `MAX_SPEED`"),
+            ("class-name", "class my_class:\n\tvar a\n", "renomeie para `MyClass`"),
+            ("ambiguous-type", "var a := 0.5\n", "troque `:=` por `: float =`"),
+            ("ambiguous-type", "var a := b()\n", "declare o tipo, como em `var a: Tipo = ...`"),
+            ("redundant-type", "var a: Foo = Foo.new()\n", "troque `: Foo =` por `:=`"),
+        ]
+        for rule, code, solution in cases:
+            with self.subTest(rule=rule, code=code):
+                self.assertEqual([solution], [f.solution for f in check(code) if f.rule == rule])
 
 
 class OrderTest(RuleTestCase):
@@ -364,136 +404,6 @@ class RulesIndexTest(RuleTestCase):
         with mock.patch.dict(checker.RULES, {"variable-name": False}):
             self.assert_found("variable-name", code)
             self.assert_found("ambiguous-type", code, (1, REQUIRED))
-
-
-class BranchTest(unittest.TestCase):
-    """O script inteiro, num repositório git de verdade."""
-
-    def setUp(self):
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        self.root = Path(folder.name)
-        self.git("init", "-q")
-        self.git("config", "core.autocrlf", "false")
-        self.write("project.godot", "config_version=5\n")
-        self.write("old.gd", "extends Node\n\nvar _a := 0\n")
-        self.git("add", ".")
-        self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base")
-
-    def git(self, *arguments: str) -> None:
-        subprocess.run(["git", "-C", str(self.root), *arguments], check=True, capture_output=True)
-
-    def write(self, path: str, text: str) -> None:
-        (self.root / path).write_bytes(text.encode("utf-8"))
-
-    def run_script(
-        self,
-        rules: dict[str, bool] | None = None,
-        folder: Path | None = None,
-        before: str = "pass",
-        arguments: tuple[str, ...] = (),
-    ) -> subprocess.CompletedProcess:
-        code = (
-            "import sys; sys.path.insert(0, sys.argv.pop(1)); "
-            "import gdscript_styleguide_diff_check as checker; "
-            f"checker.RULES.update({rules or ALL_RULES_ON}); {before}; sys.exit(checker.main())"
-        )
-        scripts = str(Path(checker.__file__).parent)
-        command = [sys.executable, "-B", "-c", code, scripts, "--base", "HEAD", *arguments]
-        return subprocess.run(command, cwd=folder or self.root, capture_output=True, encoding="utf-8")
-
-    def test_ignores_code_from_before_the_branch(self):
-        self.write("old.gd", "extends Node\n\nvar _a := 0\nvar _b: int\n")
-        result = self.run_script()
-        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-        self.assertNotIn("old.gd:3", result.stdout)
-        self.assertNotIn("guia:", result.stdout)
-
-    def test_reports_code_from_the_branch(self):
-        self.write("new.gd", "extends Node\n\nvar _a := 0\n")
-        result = self.run_script()
-        self.assertEqual(1, result.returncode, result.stdout + result.stderr)
-        self.assertIn("[new.gd:3](new.gd#L3)\n   - obrigatório", result.stdout)
-        self.assertIn("[Inferred types: ambiguous-type]", result.stdout)
-
-    def test_links_open_the_code_and_the_guide(self):
-        self.write("new.gd", "extends Node\n\nvar _a := 0\nvar _b := 0\n")
-        folder = self.root / "scenes"
-        folder.mkdir()
-        output = self.run_script(folder=folder).stdout
-        self.assertIn("[../new.gd:3](../new.gd#L3)\n", output)
-        path = Path(unquote(re.match(r"guia: \[4\.8\.rst\]\((.*)\)\n\n", output).group(1)))
-        self.assertEqual(1, output.count("](" + quote(path.as_posix(), safe="/:")))
-        name, line = re.search(r"   - guia: (.*):(\d+)\n", output).groups()
-        self.assertEqual(path.name, name)
-        quoted = path.read_text(encoding="utf-8").split("\n")[int(line) - 1]
-        self.assertIn(checker.GUIDE_QUOTES["ambiguous-type"], quoted)
-
-    def test_links_escape_the_path(self):
-        self.write("My File (1).tscn", '[node name="A" type="Node"]\n')
-        output = self.run_script().stdout
-        self.assertIn("[My File (1).tscn](My%20File%20%281%29.tscn)\n", output)
-
-    def test_numbers_the_results(self):
-        self.write("new.gd", "extends Node\n\nvar _a := 0\nvar _b := 0\n")
-        output = self.run_script().stdout
-        numbers = re.findall(r"^(\d+)\. \[new\.gd:\d+\]\(new\.gd#L\d+\)\n   - \S", output, re.M)
-        self.assertEqual([str(i) for i in range(1, len(numbers) + 1)], numbers)
-        self.assertEqual(output.count("   - guia: "), len(numbers))
-        self.assertGreater(len(numbers), 1)
-
-    def test_limits_the_results(self):
-        self.write("new.gd", "extends Node\n\nvar _a := 0\nvar _b := 0\nvar _c := 0\n")
-        full = self.run_script().stdout
-        items = re.findall(r"^\d+\. .*\n   - .*\n   - .*\n", full, re.M)
-        self.assertGreater(len(items), 2)
-        for limit, has_more in ((2, True), (len(items), False)):
-            with self.subTest(limit=limit):
-                output = self.run_script(before=f"checker.MAX_RESULTS = {limit}").stdout
-                shown = re.findall(r"^\d+\. .*\n   - .*\n   - .*\n", output, re.M)
-                self.assertEqual(items[:limit], shown)
-                self.assertIn(f"\n{limit} obrigatório", output)
-                self.assertEqual(has_more, "aviso: há mais resultados" in output)
-                option = self.run_script(arguments=("--max-results", str(limit))).stdout
-                self.assertEqual(output, option)
-        invalid = self.run_script(arguments=("--max-results", "0"))
-        self.assertEqual(2, invalid.returncode)
-        self.assertIn("erro: o --max-results", invalid.stderr)
-
-    def test_warns_above_the_default_limit(self):
-        self.write("new.gd", "extends Node\n")
-        default = checker.MAX_RESULTS
-        for limit, warns in ((default, False), (default + 1, True)):
-            with self.subTest(limit=limit):
-                output = self.run_script(arguments=("--max-results", str(limit))).stdout
-                self.assertEqual(warns, f"aviso: acima de {default} resultados" in output)
-
-    def test_reports_wrong_encoding(self):
-        self.write("new.gd", "\ufeffextends Node\n")
-        (self.root / "latin.gd").write_bytes(b"extends Node\n# ol\xe1 mundo\n")
-        result = self.run_script()
-        self.assertEqual(1, result.returncode, result.stdout + result.stderr)
-        self.assertIn("[new.gd:1](new.gd#L1)\n   - obrigatório", result.stdout)
-        self.assertIn("[latin.gd:2](latin.gd#L2)\n   - obrigatório", result.stdout)
-
-    def test_disabled_rules_for_other_files(self):
-        self.write("BadName.gd", "extends Node\n")
-        self.write("level.tscn", '[node name="my_node" type="Node"]\n')
-        self.assertIn("2 obrigatório", self.run_script().stdout)
-        disabled = {**ALL_RULES_ON, "file-name": False, "node-name": False}
-        result = self.run_script(disabled)
-        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-        self.assertIn("0 obrigatório", result.stdout)
-
-    def test_fails_on_unreadable_code(self):
-        self.write("new.gd", "var _a = (\n")
-        self.assertEqual(2, self.run_script().returncode)
-
-    def test_reports_unexpected_failure(self):
-        result = self.run_script(before="checker.report = None")
-        self.assertEqual(2, result.returncode, result.stdout + result.stderr)
-        self.assertIn("Traceback", result.stderr)
-        self.assertIn("\nerro: falha inesperada no script: TypeError(", result.stderr)
 
 
 if __name__ == "__main__":

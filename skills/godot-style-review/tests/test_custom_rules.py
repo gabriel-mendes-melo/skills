@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Testes do gabriel_godot_rules_diff_check.py.
+"""Testes do custom_rules.py.
 
 Uso:
-    python test_gabriel_godot_rules_diff_check.py
+    python test_custom_rules.py
 """
 
 from __future__ import annotations
@@ -15,10 +15,11 @@ from pathlib import Path
 from unittest import mock
 
 sys.dont_write_bytecode = True
-sys.path.insert(0, str(Path(__file__).parent))
+SKILL_PATH = Path(__file__).resolve().parent.parent
+sys.path[:0] = [str(SKILL_PATH / "scripts"), str(SKILL_PATH / "custom-rules")]
 
-import gabriel_godot_rules_diff_check as checker
-from gabriel_godot_rules_diff_check import REQUIRED, REVIEW
+import custom_rules as checker
+from gdscript_diff import REQUIRED, REVIEW, CheckError, Repository
 
 
 def setUpModule():
@@ -39,6 +40,11 @@ class DeadCodeTest(unittest.TestCase):
         texts |= {".".join(name.rsplit("_", 1)): text for name, text in others.items()}
         found = checker.check_rules(checker.Usage(texts, {})).get("a.gd", [])
         self.assertEqual(sorted(expected), sorted((f.line, f.level) for f in found), found)
+        for finding in found:
+            is_review = finding.level == REVIEW
+            self.assertEqual(is_review, finding.message.endswith("?"), finding.message)
+            self.assertEqual(is_review, bool(finding.problem), finding.message)
+            self.assertTrue(finding.solution, finding.message)
 
     def test_never_used(self):
         self.assert_found("var a = 1\n", (1, REQUIRED))
@@ -150,7 +156,7 @@ class DeadCodeTest(unittest.TestCase):
 
 
 class BranchTest(unittest.TestCase):
-    """O script inteiro, num repositório git de verdade."""
+    """O projeto inteiro, num repositório git de verdade."""
 
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -170,42 +176,32 @@ class BranchTest(unittest.TestCase):
     def write(self, path: str, text: str) -> None:
         (self.root / path).write_bytes(text.encode("utf-8"))
 
-    def run_script(self) -> subprocess.CompletedProcess:
-        command = [sys.executable, "-B", checker.__file__, "--base", "HEAD"]
-        return subprocess.run(command, cwd=self.root, capture_output=True, encoding="utf-8")
+    def check(self) -> list[tuple[str, int, str]]:
+        repository = Repository(self.root)
+        results = checker.check_project(repository, repository.starting_point("HEAD"))
+        return [(path, finding.line, finding.message) for path, finding in results]
 
     def test_ignores_code_from_before_the_branch(self):
-        result = self.run_script()
-        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-        self.assertEqual("0 obrigatório, 0 recomendado, 0 a revisar\n", result.stdout)
+        self.assertEqual([], self.check())
 
     def test_reports_code_from_the_branch(self):
-        self.write("new.gd", "var a = 1\n")
-        result = self.run_script()
-        self.assertEqual(1, result.returncode, result.stdout + result.stderr)
-        expected = (
-            "1. [new.gd:1](new.gd#L1)\n"
-            "   - obrigatório: a variável `a` nunca é lida [Regras pessoais: dead-code]\n"
-        )
-        self.assertTrue(result.stdout.startswith(expected), result.stdout)
+        self.write("new.gd", "var b = 1\n")
+        self.assertEqual([("new.gd", 1, "a variável `b` nunca é lida")], self.check())
 
     def test_reports_what_the_branch_stopped_using(self):
         for change in (lambda: self.write("user.gd", ""), (self.root / "user.gd").unlink):
             change()
-            output = self.run_script().stdout
-            self.assertIn("[old.gd:6](old.gd#L6)\n   - obrigatório: a função `a`", output)
-            self.assertNotIn("dead` nunca", output)
+            self.assertEqual([("old.gd", 6, "a função `a` nunca é chamada")], self.check())
 
     def test_ignores_addons(self):
         (self.root / "addons").mkdir()
-        self.write("addons/new.gd", "var a = 1\n")
-        self.assertEqual(0, self.run_script().returncode)
+        self.write("addons/new.gd", "var b = 1\n")
+        self.assertEqual([], self.check())
 
     def test_fails_on_unreadable_code(self):
         self.write("new.gd", "var _a = (\n")
-        result = self.run_script()
-        self.assertEqual(2, result.returncode)
-        self.assertIn("erro: não consegui ler new.gd", result.stderr)
+        with self.assertRaisesRegex(CheckError, "não consegui ler new.gd"):
+            self.check()
 
 
 if __name__ == "__main__":

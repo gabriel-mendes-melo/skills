@@ -1,6 +1,6 @@
-"""Parte comum aos scripts das skills que revisam GDScript.
+"""Parte comum aos scripts desta skill.
 
-Lê o código, descobre o que a branch atual mudou num projeto Godot e mostra os resultados. Não tem
+Lê o código, descobre o que a branch atual mudou num projeto Godot e escreve os resultados. Não tem
 regra nenhuma: cada script traz as suas.
 """
 
@@ -23,8 +23,8 @@ REQUIRED = "obrigatório"
 RECOMMENDED = "recomendado"
 REVIEW = "a revisar"
 
-# Máximo de resultados mostrados por execução, quando não há `--max-results`.
-MAX_RESULTS = 30
+# Pasta de código de terceiros, que a conferência ignora.
+ADDONS = "addons/"
 
 TAB_WIDTH = 4
 
@@ -754,6 +754,10 @@ class Finding:
     rule: str
     # Linhas que também contam como lugar do problema, além de `line`.
     span: tuple[int, int] | None = None
+    # Como resolver o problema. Vazio quando a regra não diz.
+    solution: str = ""
+    # O texto da linha `se não`. Vazio quando o resultado não tem essa linha.
+    problem: str = ""
 
 
 @dataclass
@@ -975,7 +979,10 @@ class Project:
         }
 
     def is_used_outside(self, name: str, path: str) -> bool:
-        return any(name in words for other, words in self.words.items() if other != path)
+        return bool(self.other_files_with(name, path))
+
+    def other_files_with(self, name: str, path: str) -> list[str]:
+        return sorted(p for p, words in self.words.items() if p != path and name in words)
 
     def inherited_methods(self, path: str, owner: Declaration | None) -> set[str]:
         """Métodos que a classe herda de outros scripts do projeto."""
@@ -1055,71 +1062,48 @@ def markdown_link(text: str, target: str) -> str:
     return f"[{text}]({quote(target, safe='/:#')})"
 
 
-def print_results(
-    root: Path,
-    results: list[tuple[str, Finding]],
-    max_results: int,
-    header: str = "",
-    detail: Callable[[Finding], str] | None = None,
-) -> None:
-    """Mostra os resultados em markdown. `detail` dá uma linha a mais para cada um."""
-    levels = {}
-    for path, finding in results:
-        # O caminho parte da pasta atual para o link abrir a partir dela.
-        file = Path(os.path.relpath(root / path)).as_posix()
-        if finding.line:
-            place = markdown_link(f"{file}:{finding.line}", f"{file}#L{finding.line}")
-        else:
-            place = markdown_link(file, file)
+def result_text(root: Path, path: str, finding: Finding, detail: str = "") -> str:
+    """Um resultado em markdown, sem o número. `detail` é uma linha a mais."""
+    # O caminho parte da pasta atual para o link abrir a partir dela.
+    file = Path(os.path.relpath(root / path)).as_posix()
+    if finding.line:
+        place = markdown_link(f"{file}:{finding.line}", f"{file}#L{finding.line}")
+    else:
+        place = markdown_link(file, file)
+    rule = f"[{finding.section}: {finding.rule}]"
+    if finding.problem:
         text = (
             f"{place}\n"
-            f"   - {finding.level}: {finding.message} [{finding.section}: {finding.rule}]\n"
+            f"   - {finding.level}: {finding.message}\n"
+            f"   - se não: {finding.problem} {rule}\n"
         )
-        if detail:
-            text += f"   - {detail(finding)}\n"
-        levels.setdefault(text, finding.level)
-    shown = list(levels.items())[:max_results]
-    counts = {REQUIRED: 0, RECOMMENDED: 0, REVIEW: 0}
-    if shown and header:
-        print(f"{header}\n")
-    for number, (text, level) in enumerate(shown, 1):
-        counts[level] += 1
-        print(f"{number}. {text}")
-    print(", ".join(f"{count} {level}" for level, count in counts.items()))
-    if len(shown) < len(levels):
-        print(
-            f"\naviso: há mais resultados além destes {max_results}; "
-            "resolva estes e rode de novo para ver os próximos"
-        )
-    if max_results > MAX_RESULTS:
-        print(
-            f"\naviso: acima de {MAX_RESULTS} resultados por vez, a revisão pode ter mais erros"
-        )
+    else:
+        text = f"{place}\n   - {finding.level}: {finding.message} {rule}\n"
+    if finding.solution:
+        text += f"   - solução: {finding.solution}\n"
+    if detail:
+        text += f"   - {detail}\n"
+    return text
+
+
+def numbered(texts: list[str], start: int = 1) -> str:
+    return "".join(f"{number}. {text}\n" for number, text in enumerate(texts, start))
+
+
+def count_levels(levels: list[str]) -> str:
+    return ", ".join(f"{levels.count(x)} {x}" for x in (REQUIRED, RECOMMENDED, REVIEW))
 
 
 def run(
-    check_branch: Callable[[Path, str | None, int], list[tuple[str, Finding]]],
-    description: str,
-    max_results: int,
-    epilog: str = "",
+    check_branch: Callable[[Path, argparse.Namespace], list[tuple[str, Finding]]],
+    parser: argparse.ArgumentParser,
 ) -> int:
     """Lê os argumentos, roda a conferência e devolve o código de saída."""
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8", errors="backslashreplace")
-    parser = argparse.ArgumentParser(description=description, epilog=epilog)
-    parser.add_argument("--base", help="branch de comparação; sem ela, a padrão do remoto")
-    parser.add_argument(
-        "--max-results",
-        type=int,
-        default=max_results,
-        help="máximo de resultados mostrados; o padrão é %(default)s",
-    )
     arguments = parser.parse_args()
     try:
-        if arguments.max_results < 1:
-            raise CheckError("o --max-results precisa ser 1 ou mais")
-        root = find_project_root(Path.cwd())
-        results = check_branch(root, arguments.base, arguments.max_results)
+        results = check_branch(find_project_root(Path.cwd()), arguments)
     except CheckError as error:
         print(f"erro: {error}", file=sys.stderr)
         return 2

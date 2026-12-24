@@ -1,57 +1,23 @@
-#!/usr/bin/env python3
-"""Confere se as mudanças da branch seguem o GDScript style guide do Godot.
+"""As regras do GDScript style guide oficial do Godot.
 
 Guia: https://docs.godotengine.org/en/4.8/tutorials/scripting/gdscript/gdscript_styleguide.html
 Versão do guia: 4.8
 
-Uso, dentro da pasta de um projeto Godot:
-    python gdscript_styleguide_diff_check.py                  compara com a branch padrão do remoto
-    python gdscript_styleguide_diff_check.py --base develop   compara com a branch informada
-    python gdscript_styleguide_diff_check.py --max-results 50 mostra até 50 resultados
-
-Resultados:
-    obrigatório  quebra uma ordem do guia
-    recomendado  não segue uma sugestão do guia
-    a revisar    a regra não se resolve só pelos símbolos do código
-
-Exemplo da saída, em markdown:
-    guia: [4.8.rst](C:/skills/godot-style-guide-review/styleguide/4.8.rst)
-
-    1. [ball/ball.gd:5](ball/ball.gd#L5)
-       - obrigatório: zero antes e depois do ponto, aqui há `400.` [Numbers: omitted-zero]
-       - guia: 4.8.rst:576
-
-    1 obrigatório, 0 recomendado, 0 a revisar
-
-Para desligar uma regra, como a `omitted-zero` do exemplo, troque o `True` dela por `False` no
-índice `RULES`, logo abaixo.
-
-O script para em `MAX_RESULTS` resultados, ou no número dado em `--max-results`, e avisa no fim
-quando há mais. Resolva os mostrados e rode de novo para ver os próximos.
-
-Código de saída: 0 sem nenhum obrigatório, 1 com algum obrigatório, 2 quando o script falha.
+Para desligar uma regra, troque o `True` dela por `False` no índice `RULES`. Quem confere as regras
+é o `godot_style_review.py`.
 """
 
 from __future__ import annotations
 
-import sys
-
-if sys.version_info < (3, 11):
-    sys.exit("erro: este script precisa do Python 3.11 ou mais novo")
-
 import re
 from pathlib import Path
 
-# O arquivo comum às skills fica na pasta `scripts` do plugin.
-sys.dont_write_bytecode = True
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
-
 from gdscript_diff import (
+    ADDONS,
     ASSIGNMENTS,
     CLASS_SPECIFIC_VIRTUALS,
     ENGINE_VIRTUALS,
     KEYWORDS,
-    MAX_RESULTS,
     NOT_UTF8_RE,
     OPENERS,
     POSTFIX_PRECEDENCE,
@@ -76,33 +42,25 @@ from gdscript_diff import (
     Variable,
     compare,
     depth_zero_indexes,
-    find_project_root,
     godot_version,
     is_boolean_operator,
     is_code,
     keep_from_branch,
-    markdown_link,
     names_in,
     operator_at,
     parameters,
-    print_results,
     read_declaration,
     read_declarations,
     read_groups,
     read_script,
     read_text,
     read_variable,
-    run,
     script_uids,
     tokenize,
 )
 
 GUIDE_VERSION = (4, 8)
-GUIDE_PATH = (
-    Path(__file__).resolve().parent.parent
-    / "styleguide"
-    / f"{GUIDE_VERSION[0]}.{GUIDE_VERSION[1]}.rst"
-)
+GUIDE_PATH = Path(__file__).resolve().parent / f"{GUIDE_VERSION[0]}.{GUIDE_VERSION[1]}.rst"
 GUIDE_URL = (
     "https://docs.godotengine.org/en/4.8/tutorials/scripting/gdscript/gdscript_styleguide.html"
 )
@@ -405,12 +363,29 @@ class ScriptChecker:
         line: int,
         level: str,
         message: str,
+        solution: str,
         section: str,
         rule: str,
         span: tuple[int, int] | None = None,
     ) -> None:
         if RULES[rule]:
-            self.findings.append(Finding(line, level, message, section, rule, span))
+            self.findings.append(Finding(line, level, message, section, rule, span, solution))
+
+    def ask(
+        self,
+        line: int,
+        question: str,
+        problem: str,
+        solution: str,
+        section: str,
+        rule: str,
+        span: tuple[int, int] | None = None,
+    ) -> None:
+        """Adiciona um `a revisar`."""
+        if RULES[rule]:
+            self.findings.append(
+                Finding(line, REVIEW, question, section, rule, span, solution, problem)
+            )
 
     # Arquivo e linhas
 
@@ -418,44 +393,53 @@ class ScriptChecker:
         section = "Encoding and special characters"
         text, lines = self.script.text, self.script.lines
         if self.script.has_bom:
-            message = "UTF-8 sem byte order mark (BOM), aqui há um"
-            self.add(1, REQUIRED, message, section, "byte-order-mark")
+            message = "o arquivo tem byte order mark (BOM)"
+            solution = "salve o arquivo em UTF-8 sem BOM"
+            self.add(1, REQUIRED, message, solution, section, "byte-order-mark")
         for number, line in enumerate(lines, 1):
             if NOT_UTF8_RE.search(line):
-                message = "arquivo em UTF-8, aqui há caracteres em outra codificação"
-                self.add(number, REQUIRED, message, section, "encoding")
+                message = "há caracteres que não estão em UTF-8"
+                solution = "salve o arquivo em UTF-8"
+                self.add(number, REQUIRED, message, solution, section, "encoding")
         carriage_lines = [i for i, line in enumerate(lines, 1) if "\r" in line]
         if carriage_lines:
             count = plural(len(carriage_lines), "linha", "linhas")
-            message = f"quebras de linha em LF, aqui há CR em {count}"
-            self.add(carriage_lines[0], REQUIRED, message, section, "line-ending")
+            message = f"há quebras de linha com CR em {count}"
+            solution = "salve o arquivo com quebras de linha LF"
+            self.add(carriage_lines[0], REQUIRED, message, solution, section, "line-ending")
 
         content = text.replace("\r", "")
         if content.strip():
             trailing = len(content) - len(content.rstrip("\n"))
             if trailing != 1:
                 last = len(lines) if trailing == 0 else len(lines) - trailing
-                found = "não há nenhuma" if trailing == 0 else f"há {trailing}"
-                message = f"uma quebra de linha no fim do arquivo, aqui {found}"
-                self.add(last, REQUIRED, message, section, "end-of-file", (last, len(lines)))
+                found = "não há quebra" if trailing == 0 else f"há {trailing} quebras"
+                message = f"{found} de linha no fim do arquivo"
+                solution = "deixe uma única quebra de linha no fim do arquivo"
+                self.add(
+                    last, REQUIRED, message, solution, section, "end-of-file", (last, len(lines))
+                )
 
         for number, line in enumerate(lines, 1):
             blank = not line.strip()
             if not blank and number not in self.script.string_lines:
                 if " " in self.script.indent_text(number):
-                    message = "indentação com tabs, aqui há espaços"
-                    self.add(number, REQUIRED, message, section, "tabs")
+                    message = "há espaços na indentação"
+                    solution = "troque os espaços da indentação por tabs"
+                    self.add(number, REQUIRED, message, solution, section, "tabs")
 
     def _check_line_length(self) -> None:
         for number in range(1, len(self.script.lines) + 1):
             width = self._line_width(number)
             if width >= HARD_LINE_LIMIT:
-                message = f"menos de {HARD_LINE_LIMIT} caracteres, aqui há {width}"
-                self.add(number, REQUIRED, message, "Line length", "line-length")
+                message = f"a linha tem {width} caracteres"
+                solution = f"quebre a linha para ficar com menos de {HARD_LINE_LIMIT} caracteres"
+                self.add(number, REQUIRED, message, solution, "Line length", "line-length")
             elif width >= SOFT_LINE_LIMIT and not self.script.is_comment_line(number):
                 # O guia tem comentários de 83 e 85 caracteres em exemplos corretos.
-                message = f"menos de {SOFT_LINE_LIMIT} caracteres, aqui há {width}"
-                self.add(number, RECOMMENDED, message, "Line length", "line-length-soft")
+                message = f"a linha tem {width} caracteres"
+                solution = f"quebre a linha para ficar com menos de {SOFT_LINE_LIMIT} caracteres"
+                self.add(number, RECOMMENDED, message, solution, "Line length", "line-length-soft")
 
     def _line_width(self, number: int) -> int:
         return len(self.script.lines[number - 1].rstrip("\r").expandtabs(TAB_WIDTH))
@@ -472,8 +456,9 @@ class ScriptChecker:
             if level is None or base is None or level == base + 1:
                 continue
             expected = plural(base + 1, "nível", "níveis")
-            message = f"bloco com {expected} de indentação, aqui há {level}"
-            self.add(line, REQUIRED, message, "Indentation", "block-indentation")
+            message = f"o bloco tem {plural(level, 'nível', 'níveis')} de indentação"
+            solution = f"deixe a linha com {expected} de indentação"
+            self.add(line, REQUIRED, message, solution, "Indentation", "block-indentation")
 
     def _check_continuation_indentation(self) -> None:
         for statement in self.statements:
@@ -501,11 +486,11 @@ class ScriptChecker:
         if level == base + extra or (closes and level == base):
             return
         expected = base if closes else base + extra
-        message = f"continuação com {plural(expected, 'nível', 'níveis')} de indentação, "
         self.add(
             token.line,
             REQUIRED,
-            f"{message}aqui há {level}",
+            f"a linha de continuação tem {plural(level, 'nível', 'níveis')} de indentação",
+            f"deixe a linha com {plural(expected, 'nível', 'níveis')} de indentação",
             "Indentation",
             "continuation-indentation",
         )
@@ -520,11 +505,18 @@ class ScriptChecker:
             has_comma = last.text == ","
             if group.is_single_line:
                 if has_comma:
-                    message = "lista de uma linha sem vírgula final, aqui há uma"
-                    self.add(last.line, REQUIRED, message, "Trailing comma", "extra-comma")
+                    message = "há uma vírgula no fim de uma lista de uma linha"
+                    solution = "tire a vírgula final"
+                    self.add(
+                        last.line, REQUIRED, message, solution, "Trailing comma", "extra-comma"
+                    )
             elif not has_comma and self._is_multiline_list(group):
-                message = "vírgula final em lista de várias linhas, aqui falta"
-                self.add(last.end_line, REQUIRED, message, "Trailing comma", "missing-comma")
+                message = "falta a vírgula no fim de uma lista de várias linhas"
+                item = f"`{last.text}`" if last.line == last.end_line else "o último item"
+                solution = f"ponha uma vírgula logo após {item}"
+                self.add(
+                    last.end_line, REQUIRED, message, solution, "Trailing comma", "missing-comma"
+                )
 
     @staticmethod
     def _is_multiline_list(group: Group) -> bool:
@@ -538,15 +530,17 @@ class ScriptChecker:
     def _check_one_statement_per_line(self) -> None:
         section = "One statement per line"
         for semicolon in self.script.semicolons:
-            message = "uma instrução por linha, aqui há `;`"
-            self.add(semicolon.line, REQUIRED, message, section, "one-statement")
+            message = "há um `;` separando instruções"
+            solution = "tire o `;` e ponha cada instrução numa linha"
+            self.add(semicolon.line, REQUIRED, message, solution, section, "one-statement")
         for statement in self.statements:
             colon = self._header_colon(statement)
             if colon is None or colon == len(statement.tokens) - 1:
                 continue
             after = statement.tokens[colon + 1]
-            message = f"uma instrução por linha, aqui `{after.text}` vem depois do `:`"
-            self.add(after.line, REQUIRED, message, section, "one-statement")
+            message = f"`{after.text}` está na mesma linha do `:`"
+            solution = f"passe o `{after.text}` em diante para a linha de baixo, com mais um tab"
+            self.add(after.line, REQUIRED, message, solution, section, "one-statement")
 
     def _header_colon(self, statement: Statement) -> int | None:
         """Posição do `:` que abre o bloco da instrução, se ela for do tipo que tem bloco."""
@@ -580,26 +574,28 @@ class ScriptChecker:
     def _check_wrapping(self) -> None:
         section = "Format multiline statements for readability"
         for token in self.script.continuations:
-            message = "parênteses para quebrar a linha, aqui há `\\`"
-            self.add(token.line, RECOMMENDED, message, section, "backslash")
+            message = "a linha é quebrada com `\\`"
+            solution = "tire o `\\` e ponha a expressão entre parênteses"
+            self.add(token.line, RECOMMENDED, message, solution, section, "backslash")
         for statement in self.statements:
             tokens = statement.tokens
             for token, following in zip(tokens, tokens[1:]):
                 if token.text in ("and", "or", "&&", "||") and following.line > token.end_line:
-                    message = (
-                        f"`{token.text}` no começo da linha de continuação, "
-                        "aqui está no fim da linha"
+                    message = f"`{token.text}` está no fim da linha"
+                    solution = f"passe o `{token.text}` para o começo da linha de baixo"
+                    self.add(
+                        token.line, REQUIRED, message, solution, section, "operator-at-line-end"
                     )
-                    self.add(token.line, REQUIRED, message, section, "operator-at-line-end")
                 if token.text == "else" and following.line > token.end_line:
-                    message = (
-                        "`else` do ternário no começo da linha de continuação, "
-                        "como nos exemplos do guia, aqui está no fim da linha"
+                    message = "o `else` do ternário está no fim da linha"
+                    solution = "passe o `else` para o começo da linha de baixo"
+                    self.add(
+                        token.line, RECOMMENDED, message, solution, section, "else-at-line-end"
                     )
-                    self.add(token.line, RECOMMENDED, message, section, "else-at-line-end")
             for line in self._nested_ternary_lines(statement):
-                message = "ternário dentro de ternário em várias linhas, aqui está em uma só"
-                self.add(line, RECOMMENDED, message, section, "nested-ternary")
+                message = "há um ternário dentro de outro na mesma linha"
+                solution = "quebre a expressão em várias linhas, com um ternário por linha"
+                self.add(line, RECOMMENDED, message, solution, section, "nested-ternary")
 
     def _nested_ternary_lines(self, statement: Statement) -> list[int]:
         tokens = statement.tokens
@@ -629,11 +625,13 @@ class ScriptChecker:
                 continue
             if self._is_parenthesis_needed(group):
                 continue
-            message = "sem parênteses desnecessários, aqui há em `"
+            source = self._source(group.opener, group.closer)
+            inside = self._source(group.tokens[group.start + 1], group.tokens[group.end - 1])
             self.add(
                 group.opener.line,
                 REQUIRED,
-                f"{message}{self._source(group.opener, group.closer)}`",
+                f"os parênteses de `{source}` não são necessários",
+                f"`{inside}`",
                 "Avoid unnecessary parentheses",
                 "parentheses",
             )
@@ -682,9 +680,15 @@ class ScriptChecker:
         for statement in self.statements:
             for token in statement.tokens:
                 if token.kind == "op" and token.text in replacements:
-                    message = f"`{replacements[token.text]}`, aqui há `{token.text}`"
+                    message = f"há `{token.text}`"
+                    solution = f"troque `{token.text}` por `{replacements[token.text]}`"
                     self.add(
-                        token.line, REQUIRED, message, "Boolean operators", "boolean-operator"
+                        token.line,
+                        REQUIRED,
+                        message,
+                        solution,
+                        "Boolean operators",
+                        "boolean-operator",
                     )
 
     # Comentários
@@ -720,34 +724,30 @@ class ScriptChecker:
             is_region = re.match(r"#(region|endregion)\b", token.text)
             width = self._line_width(token.line)
             if first is not token and not is_region and width >= SOFT_LINE_LIMIT:
-                message = (
-                    "comentário em linha própria, "
-                    f"aqui ele está ao lado do código e a linha tem {width} caracteres"
-                )
-                self.add(token.line, RECOMMENDED, message, section, "inline-comment")
+                message = f"o comentário está ao lado do código e a linha tem {width} caracteres"
+                solution = "passe o comentário para uma linha própria, acima do código"
+                self.add(token.line, RECOMMENDED, message, solution, section, "inline-comment")
             if is_region:
                 continue
             spaced_region = re.match(r"#\s+(region|endregion)\b", token.text)
             if spaced_region and (
                 spaced_region.group(1) == "endregion" or token.line in spaced_regions
             ):
-                message = (
-                    f"`#{spaced_region.group(1)}` sem espaço depois do `#`, "
-                    f"aqui há `{token.text[:40]}`"
-                )
-                self.add(token.line, REQUIRED, message, section, "region-space")
+                message = f"há um espaço depois do `#` em `{token.text[:40]}`"
+                solution = f"`#{token.text[1:].lstrip()}`"
+                self.add(token.line, REQUIRED, message, solution, section, "region-space")
                 continue
             if spaced_region:
-                message = (
-                    f"`{token.text[:40]}` abre uma região de código? "
-                    "Se sim, é `#region`, sem espaço depois do `#`"
-                )
-                self.add(token.line, REVIEW, message, section, "region-space")
+                question = f"`{token.text[:40]}` é um texto, e não o início de uma região?"
+                problem = f"`{token.text[:40]}` inicia uma região com um espaço depois do `#`"
+                solution = f"`#{token.text[1:].lstrip()}`"
+                self.ask(token.line, question, problem, solution, section, "region-space")
                 continue
             if token.text.startswith("##") and not token.text.startswith("###"):
                 if token.text[2:3] not in ("", " "):
-                    message = "espaço depois do `##`, aqui falta"
-                    self.add(token.line, REQUIRED, message, section, "comment-space")
+                    message = "falta um espaço depois do `##`"
+                    solution = "ponha um espaço depois do `##`"
+                    self.add(token.line, REQUIRED, message, solution, section, "comment-space")
                 continue
             content = token.text[1:]
             if not content.strip():
@@ -758,12 +758,22 @@ class ScriptChecker:
         for block in self._consecutive(unclear):
             first, last = block[0], block[-1]
             where = f", até a linha {last.line}," if last is not first else ""
-            message = (
-                f"`{first.text[:40]}`{where} é texto ou código desativado? "
-                "Texto leva espaço depois do `#`, código não"
-            )
-            self.add(
-                first.line, REVIEW, message, section, "comment-content", (first.line, last.line)
+            if first.text[1:2] == " ":
+                question = f"`{first.text[:40]}`{where} é um texto, e não código desativado?"
+                problem = f"`{first.text[:40]}`{where} é código desativado com espaço depois do `#`"
+                solution = "tire o espaço depois do `#`"
+            else:
+                question = f"`{first.text[:40]}`{where} é código desativado, e não um texto?"
+                problem = f"`{first.text[:40]}`{where} é um texto sem espaço depois do `#`"
+                solution = "ponha um espaço depois do `#`"
+            self.ask(
+                first.line,
+                question,
+                problem,
+                solution,
+                section,
+                "comment-content",
+                (first.line, last.line),
             )
 
     @staticmethod
@@ -808,9 +818,17 @@ class ScriptChecker:
             tokens = statement.tokens
             colon = self._header_colon(statement)
             if colon and self._gap(tokens[colon - 1], tokens[colon]):
-                message = "sem espaço antes do `:`, como nos exemplos do guia, aqui há"
+                message = "há espaço antes do `:`"
+                solution = self._respaced(
+                    tokens, 0, colon, {colon: ""}, "tire o espaço antes do `:`"
+                )
                 self.add(
-                    tokens[colon].line, RECOMMENDED, message, "Whitespace", "block-colon-spaces"
+                    tokens[colon].line,
+                    RECOMMENDED,
+                    message,
+                    solution,
+                    "Whitespace",
+                    "block-colon-spaces",
                 )
             for group in self.groups[id(statement)]:
                 if group.kind != "dict":
@@ -822,12 +840,18 @@ class ScriptChecker:
                         continue
                     before = self._gap(tokens[colon - 1], tokens[colon])
                     if before or not self._is_one_space(tokens[colon], tokens[colon + 1]):
-                        message = (
-                            "dicionário escrito como `chave: valor`, como nos exemplos do guia, "
-                            "aqui os espaços são outros"
+                        message = "os espaços em volta do `:` do dicionário estão errados"
+                        solution = self._respaced(
+                            tokens,
+                            start,
+                            end - 1,
+                            {colon: "", colon + 1: " "},
+                            "escreva como `chave: valor`",
                         )
                         line = tokens[colon].line
-                        self.add(line, RECOMMENDED, message, "Whitespace", "dict-colon-spaces")
+                        self.add(
+                            line, RECOMMENDED, message, solution, "Whitespace", "dict-colon-spaces"
+                        )
 
     def _check_vertical_alignment(self) -> None:
         """Procura espaços a mais que põem um token na coluna de outro da linha vizinha."""
@@ -842,8 +866,15 @@ class ScriptChecker:
                     continue
                 neighbors = columns.get(right.line - 1, set()) | columns.get(right.line + 1, set())
                 if self._gap_text(left, right) != " " and self._visual_column(right) in neighbors:
-                    message = f"sem espaços para alinhar na vertical, confira o `{right.text}`"
-                    self.add(right.line, REQUIRED, message, "Whitespace", "vertical-alignment")
+                    message = f"há espaços antes do `{right.text}` para alinhar na vertical"
+                    solution = (
+                        "tire os espaços antes do `:`"
+                        if right.text == ":"
+                        else f"deixe só um espaço antes do `{right.text}`"
+                    )
+                    self.add(
+                        right.line, REQUIRED, message, solution, "Whitespace", "vertical-alignment"
+                    )
                     reported.add(right.line)
 
     def _visual_column(self, token: Token) -> int:
@@ -873,6 +904,21 @@ class ScriptChecker:
     def _gap_text(self, left: Token, right: Token) -> str:
         return self.script.lines[left.end_line - 1][left.end_col : right.col]
 
+    def _respaced(
+        self, tokens: list[Token], start: int, end: int, gaps: dict[int, str], otherwise: str
+    ) -> str:
+        """O trecho entre as duas posições com os espaços corrigidos, se estiver numa linha só.
+
+        `gaps` traz o espaço certo antes de cada posição. `otherwise` é a solução para o trecho que
+        ocupa mais de uma linha.
+        """
+        if tokens[start].line != tokens[end].end_line:
+            return otherwise
+        code = tokens[start].text
+        for i in range(start + 1, end + 1):
+            code += gaps.get(i, self._gap_text(tokens[i - 1], tokens[i])) + tokens[i].text
+        return f"`{code}`"
+
     def _is_one_space(self, left: Token, right: Token) -> bool:
         return self._gap(left, right) is None or self._gap_text(left, right) == " "
 
@@ -890,8 +936,22 @@ class ScriptChecker:
         has_left_value = i > 0 and not (operator is not None and operator.is_unary)
         wrong = wrong or (has_left_value and not self._is_one_space(tokens[i - 1], token))
         if wrong:
-            message = f"um espaço em volta de operadores, confira o `{token.text}`"
-            self.add(token.line, REQUIRED, message, "Whitespace", "operator-spaces")
+            message = f"falta ou sobra espaço em volta do `{token.text}`"
+            solution = self._operator_solution(tokens, i, has_left_value)
+            self.add(token.line, REQUIRED, message, solution, "Whitespace", "operator-spaces")
+
+    def _operator_solution(self, tokens: list[Token], i: int, has_left_value: bool) -> str:
+        """O operador com um espaço de cada lado e os vizinhos que estão na mesma linha."""
+        start = end = i
+        if has_left_value and self._gap(tokens[i - 1], tokens[i]) is not None:
+            start = i - 1
+        if i + 1 < len(tokens) and self._gap(tokens[i], tokens[i + 1]) is not None:
+            end = i + 1
+            # Um sinal sozinho, como o de `-1`, não mostra o valor.
+            while end + 1 < len(tokens) and tokens[end].text in ("-", "+", "~", "!"):
+                end += 1
+        action = f"deixe um espaço de cada lado do `{tokens[i].text}`"
+        return self._respaced(tokens, start, end, {i: " ", i + 1: " "}, action)
 
     def _check_comma_spaces(self, tokens: list[Token], i: int) -> None:
         if i + 1 == len(tokens):
@@ -901,30 +961,44 @@ class ScriptChecker:
             return
         if not self._is_one_space(tokens[i], following):
             count = len(self._gap_text(tokens[i], following))
-            message = f"um espaço depois da vírgula, aqui há {count}"
-            self.add(tokens[i].line, REQUIRED, message, "Whitespace", "comma-spaces")
+            message = f"há {plural(count, 'espaço', 'espaços')} depois da vírgula"
+            solution = self._respaced(
+                tokens, i - 1, i + 1, {i + 1: " "}, "deixe um espaço depois da vírgula"
+            )
+            self.add(tokens[i].line, REQUIRED, message, solution, "Whitespace", "comma-spaces")
 
     def _check_group_spaces(self, group: Group) -> None:
         tokens = group.tokens
         first, last = tokens[group.start + 1], tokens[group.end - 1]
+        tight = {group.start + 1: "", group.end: ""}
         if group.kind == "dict":
             if group.is_single_line and not group.is_empty:
                 if not (
                     self._is_one_space(group.opener, first)
                     and self._is_one_space(last, group.closer)
                 ):
-                    message = "um espaço depois do `{` e um antes do `}`, aqui está diferente"
-                    self.add(group.opener.line, REQUIRED, message, "Whitespace", "dict-spaces")
+                    message = "os espaços depois do `{` ou antes do `}` estão errados"
+                    solution = self._respaced(
+                        tokens,
+                        group.start,
+                        group.end,
+                        {group.start + 1: " ", group.end: " "},
+                        "deixe um espaço depois do `{` e um antes do `}`",
+                    )
+                    self.add(
+                        group.opener.line, REQUIRED, message, solution, "Whitespace", "dict-spaces"
+                    )
             return
         if group.kind == "array":
             # O guia não ordena isto, mas todos os arrays de uma linha nele são assim.
             has_spaces = self._gap(group.opener, first) or self._gap(last, group.closer)
             if group.is_single_line and not group.is_empty and has_spaces:
-                message = (
-                    "array sem espaços depois do `[` e antes do `]`, "
-                    "como nos exemplos do guia, aqui há"
+                message = "há espaço depois do `[` ou antes do `]`"
+                action = "tire os espaços depois do `[` e antes do `]`"
+                solution = self._respaced(tokens, group.start, group.end, tight, action)
+                self.add(
+                    group.opener.line, RECOMMENDED, message, solution, "Whitespace", "array-spaces"
                 )
-                self.add(group.opener.line, RECOMMENDED, message, "Whitespace", "array-spaces")
             return
         is_declaration = group.start > 1 and tokens[group.start - 2].text in ("func", "signal")
         if group.kind == "params" and is_declaration:
@@ -932,32 +1006,40 @@ class ScriptChecker:
             name = tokens[group.start - 1]
             gaps = [(name, group.opener), (group.opener, first), (last, group.closer)]
             if any(self._gap(left, right) for left, right in gaps):
-                message = (
-                    f"declaração de `{name.text}` sem espaços extras nos parênteses, "
-                    "como nos exemplos do guia, aqui há"
+                message = f"há espaços extras nos parênteses da declaração de `{name.text}`"
+                action = "tire os espaços antes do `(`, depois dele e antes do `)`"
+                fixed = {**tight, group.start: ""}
+                solution = self._respaced(tokens, group.start - 1, group.end, fixed, action)
+                self.add(
+                    name.line, RECOMMENDED, message, solution, "Whitespace", "declaration-spaces"
                 )
-                self.add(name.line, RECOMMENDED, message, "Whitespace", "declaration-spaces")
             return
         if group.kind == "group":
             if self._gap(group.opener, first) or self._gap(last, group.closer):
-                message = (
-                    "expressão sem espaços depois do `(` e antes do `)`, "
-                    "como nos exemplos do guia, aqui há"
+                message = "há espaço depois do `(` ou antes do `)`"
+                action = "tire os espaços depois do `(` e antes do `)`"
+                solution = self._respaced(tokens, group.start, group.end, tight, action)
+                self.add(
+                    group.opener.line, RECOMMENDED, message, solution, "Whitespace", "group-spaces"
                 )
-                self.add(group.opener.line, RECOMMENDED, message, "Whitespace", "group-spaces")
             return
         if group.kind not in ("call", "index"):
             return
         gaps = [(group.opener, first), (last, group.closer)]
         if tokens[group.start - 1].kind != "annotation":
             gaps.append((tokens[group.start - 1], group.opener))
+            tight[group.start] = ""
         if group.kind == "call":
             commas = [i for i in group.direct_indexes() if tokens[i].text == ","]
             gaps += [(tokens[i - 1], tokens[i]) for i in commas]
+            tight.update(dict.fromkeys(commas, ""))
         if any(self._gap(left, right) for left, right in gaps):
             what = "chamada de função" if group.kind == "call" else "acesso com `[]`"
-            message = f"{what} sem espaços extras, aqui há"
-            self.add(group.opener.line, REQUIRED, message, "Whitespace", "extra-spaces")
+            message = f"há espaços extras em {what}"
+            solution = self._respaced(
+                tokens, group.start - 1, group.end, tight, "tire os espaços extras"
+            )
+            self.add(group.opener.line, REQUIRED, message, solution, "Whitespace", "extra-spaces")
 
     def _check_type_spaces(self, variable: Variable) -> None:
         if variable.colon is None:
@@ -965,8 +1047,11 @@ class ScriptChecker:
         before = self._gap(variable.name, variable.colon)
         after_is_right = self._is_one_space(variable.colon, variable.type_tokens[0])
         if before or not after_is_right:
-            message = f"tipo escrito como `{variable.name.text}: Tipo`, aqui os espaços são outros"
-            self.add(variable.name.line, REQUIRED, message, "Declared types", "type-spaces")
+            message = f"os espaços em volta do `:` de `{variable.name.text}` estão errados"
+            solution = f"`{variable.name.text}: {type_text(variable.type_tokens)}`"
+            self.add(
+                variable.name.line, REQUIRED, message, solution, "Declared types", "type-spaces"
+            )
 
     def _check_quotes(self) -> None:
         for statement in self.statements:
@@ -983,14 +1068,16 @@ class ScriptChecker:
                 else:
                     needs_single = body.count('"') > body[1:-1].count("'")
                 if not needs_single:
-                    message = "aspas duplas, aqui há aspas simples sem necessidade"
-                    self.add(token.line, REQUIRED, message, "Quotes", "quotes")
+                    message = "há aspas simples sem necessidade"
+                    solution = double_quoted(token.text, body)
+                    self.add(token.line, REQUIRED, message, solution, "Quotes", "quotes")
 
     def _check_escaped_quotes(self, token: Token, body: str) -> None:
         escaped = re.findall(r"\\(.)", body, re.S).count('"')
         if not body.startswith('"""') and escaped > body.count("'"):
-            message = f"aspas simples quando evitam escapes, aqui há {escaped} `\\\"`"
-            self.add(token.line, REQUIRED, message, "Quotes", "escaped-quotes")
+            message = f"há {escaped} `\\\"` que as aspas simples evitariam"
+            solution = single_quoted(token.text, body)
+            self.add(token.line, REQUIRED, message, solution, "Quotes", "escaped-quotes")
 
     def _check_numbers(self) -> None:
         for statement in self.statements:
@@ -1003,22 +1090,30 @@ class ScriptChecker:
         if text[:2] in ("0x", "0X"):
             digits = text[2:]
             if text != text.lower():
-                message = f"hexadecimal em minúsculas, aqui há `{text}`"
-                self.add(token.line, REQUIRED, message, "Numbers", "hexadecimal-case")
+                message = f"há letra maiúscula no hexadecimal `{text}`"
+                solution = f"`{text.lower()}`"
+                self.add(token.line, REQUIRED, message, solution, "Numbers", "hexadecimal-case")
         elif text[:2] in ("0b", "0B"):
             digits = text[2:]
         else:
             digits = re.match(r"[\d_]*", text).group()
             if text.startswith(".") or re.search(r"\.(?!\d)", text):
-                message = f"zero antes e depois do ponto, aqui há `{text}`"
-                self.add(token.line, REQUIRED, message, "Numbers", "omitted-zero")
-        count = len(digits.replace("_", ""))
+                fixed = re.sub(r"\.(?!\d)", ".0", text)
+                message = f"falta o zero antes ou depois do ponto em `{text}`"
+                solution = f"`{'0' if text.startswith('.') else ''}{fixed}`"
+                self.add(token.line, REQUIRED, message, solution, "Numbers", "omitted-zero")
+        plain = digits.replace("_", "")
+        count = len(plain)
+        prefix = text[:2] if text[:2].lower() in ("0x", "0b") else ""
+        suffix = text[len(prefix) + len(digits) :]
         if count >= LARGE_NUMBER_DIGITS and "_" not in digits:
-            message = f"`_` em número com {LARGE_NUMBER_DIGITS} dígitos ou mais, aqui há `{text}`"
-            self.add(token.line, REQUIRED, message, "Numbers", "missing-separator")
+            message = f"falta `_` no número grande `{text}`"
+            solution = f"`{prefix}{separated(plain, 4 if prefix else 3)}{suffix}`"
+            self.add(token.line, REQUIRED, message, solution, "Numbers", "missing-separator")
         elif count < LARGE_NUMBER_DIGITS and "_" in digits:
-            message = f"número pequeno sem `_`, aqui há `{text}`"
-            self.add(token.line, RECOMMENDED, message, "Numbers", "extra-separator")
+            message = f"há `_` no número pequeno `{text}`"
+            solution = f"`{prefix}{plain}{suffix}`"
+            self.add(token.line, RECOMMENDED, message, solution, "Numbers", "extra-separator")
 
     # Nomes
 
@@ -1057,17 +1152,21 @@ class ScriptChecker:
                 if token.kind != "name" or name.kind != "name":
                     continue
                 if token.text == "func":
-                    self._check_name(name, SNAKE_RE, "função em snake_case", "function-name")
+                    self._check_name(name, SNAKE_RE, "da função", "function-name")
                 elif token.text == "signal":
-                    self._check_name(name, SNAKE_RE, "sinal em snake_case", "signal-name")
-                    message = f"o sinal `{name.text}` está no passado?"
-                    self.add(name.line, REVIEW, message, "Signals", "signal-tense")
+                    self._check_name(name, SNAKE_RE, "do sinal", "signal-name")
+                    question = f"o sinal `{name.text}` está no passado?"
+                    problem = f"o sinal `{name.text}` não está no passado"
+                    solution = "troque por um nome no passado"
+                    self.ask(name.line, question, problem, solution, "Signals", "signal-tense")
                 elif token.text in ("class", "class_name"):
-                    self._check_name(name, PASCAL_RE, "classe em PascalCase", "class-name")
+                    self._check_name(name, PASCAL_RE, "da classe", "class-name")
                 elif token.text == "enum":
-                    self._check_name(name, PASCAL_RE, "enum em PascalCase", "enum-name")
-                    message = f"o nome do enum `{name.text}` está no singular?"
-                    self.add(name.line, REVIEW, message, ENUMS_SECTION, "enum-singular")
+                    self._check_name(name, PASCAL_RE, "do enum", "enum-name")
+                    question = f"o nome do enum `{name.text}` está no singular?"
+                    problem = f"o nome do enum `{name.text}` não está no singular"
+                    solution = "troque por um nome no singular"
+                    self.ask(name.line, question, problem, solution, ENUMS_SECTION, "enum-singular")
                 if token.text == "class_name":
                     self._check_file_matches_class(name)
             self._check_node_name(tokens)
@@ -1078,7 +1177,7 @@ class ScriptChecker:
                         self._check_name(
                             group.tokens[start],
                             CONSTANT_RE,
-                            "item de enum em CONSTANT_CASE",
+                            "do item de enum",
                             "enum-item-name",
                         )
 
@@ -1099,29 +1198,34 @@ class ScriptChecker:
             is_call = is_call and i + 3 < len(tokens) and tokens[i + 3].text == ")"
             text = value.text.lstrip("r&^").strip("\"'")
             if (is_assignment or is_call) and text and not PASCAL_RE.fullmatch(text):
-                message = f"`{text}` é o nome de um nó? Se for, deve estar em PascalCase"
-                self.add(value.line, REVIEW, message, "Classes and nodes", "node-name")
+                question = f"`{text}` é o nome de outra coisa, e não de um nó?"
+                problem = f"o nome do nó `{text}` não está em PascalCase"
+                solution = rename(text, PASCAL_RE)
+                section = "Classes and nodes"
+                self.ask(value.line, question, problem, solution, section, "node-name")
 
     def _check_name(self, name: Token, pattern: re.Pattern, what: str, rule: str) -> None:
         section = NAME_SECTIONS[rule]
         if not pattern.fullmatch(name.text):
-            message = f"{what}, aqui é `{name.text}`"
-            self.add(name.line, REQUIRED, message, section, rule)
+            message = f"o nome {what} `{name.text}` não está em {NAME_CASES[pattern][0]}"
+            solution = rename(name.text, pattern)
+            self.add(name.line, REQUIRED, message, solution, section, rule)
         elif pattern is PASCAL_RE and is_all_caps(name.text):
-            self.add(name.line, REVIEW, acronym_question(name.text), section, "acronym")
+            question, problem, solution = acronym_question(name.text)
+            self.ask(name.line, question, problem, solution, section, "acronym")
 
     def _check_variable_name(self, variable: Variable, is_constant: bool) -> None:
         name = variable.name
         loads_class = self._loads_class(variable.value)
         if loads_class:
-            what = "classe carregada em PascalCase"
+            what = "da classe carregada"
             self._check_name(name, PASCAL_RE, what, "class-name")
         elif is_constant:
             may_be_class = loads_class is None or self._is_type_path(variable.value)
             if not (may_be_class and PASCAL_RE.fullmatch(name.text)):
-                self._check_name(name, CONSTANT_RE, "constante em CONSTANT_CASE", "constant-name")
+                self._check_name(name, CONSTANT_RE, "da constante", "constant-name")
         elif not (loads_class is None and PASCAL_RE.fullmatch(name.text)):
-            self._check_name(name, SNAKE_RE, "variável em snake_case", "variable-name")
+            self._check_name(name, SNAKE_RE, "da variável", "variable-name")
 
     def _loads_class(self, value: list[Token]) -> bool | None:
         """Diz se o valor é o carregamento de um script. None quando não dá para saber."""
@@ -1143,8 +1247,9 @@ class ScriptChecker:
         expected = to_snake_case(name.text)
         # O guia não diz se o número leva `_`: `Camera3D` pode ser `camera_3d` ou `camera3d`.
         if re.sub(r"_?(\d+)_?", r"\1", stem) != re.sub(r"_?(\d+)_?", r"\1", expected):
-            message = f"arquivo com o nome da classe, `{expected}.gd`, aqui é `{stem}.gd`"
-            self.add(name.line, REQUIRED, message, "File names", "file-class-name")
+            message = f"o arquivo `{stem}.gd` não tem o nome da classe `{name.text}`"
+            solution = f"renomeie o arquivo para `{expected}.gd`"
+            self.add(name.line, REQUIRED, message, solution, "File names", "file-class-name")
 
     def _check_enum_items(self) -> None:
         for group in self.all_groups:
@@ -1155,8 +1260,11 @@ class ScriptChecker:
                 if start == end:
                     continue
                 if group.tokens[start].line == previous_line:
-                    message = "um item de enum por linha, aqui há mais coisas na mesma linha"
-                    self.add(previous_line, REQUIRED, message, ENUMS_SECTION, "enum-items")
+                    message = "o item do enum não está numa linha própria"
+                    solution = "ponha cada item do enum numa linha"
+                    self.add(
+                        previous_line, REQUIRED, message, solution, ENUMS_SECTION, "enum-items"
+                    )
                     break
                 previous_line = group.tokens[end - 1].end_line
 
@@ -1179,17 +1287,18 @@ class ScriptChecker:
         written, is_certain, is_constant = written_type(variable.value)
         if variable.assignment.text == ":=":
             if written is None and is_certain:
-                message = (
-                    "tipo declarado quando ele não aparece no valor, "
-                    f"aqui `{name.text}` usa `:=`"
-                )
-                self.add(name.line, REQUIRED, message, section, "ambiguous-type")
+                message = f"`{name.text}` usa `:=`, mas o tipo não aparece no valor"
+                literal = literal_type(variable.value)
+                if literal:
+                    solution = f"troque `:=` por `: {literal} =`"
+                else:
+                    solution = f"declare o tipo, como em `var {name.text}: Tipo = ...`"
+                self.add(name.line, REQUIRED, message, solution, section, "ambiguous-type")
             elif not is_certain:
-                message = (
-                    f"o valor de `{name.text}` mostra o tipo dela? "
-                    "Se não mostra, o tipo deve ser declarado"
-                )
-                self.add(name.line, REVIEW, message, section, "unclear-type")
+                question = f"o valor de `{name.text}` mostra o tipo dela?"
+                problem = f"`{name.text}` usa `:=`, mas o valor não mostra o tipo dela"
+                solution = f"declare o tipo, como em `var {name.text}: Tipo = ...`"
+                self.ask(name.line, question, problem, solution, section, "unclear-type")
             return
         declared = "".join(token.text for token in variable.type_tokens)
         if not declared or declared != written:
@@ -1198,8 +1307,9 @@ class ScriptChecker:
         is_export = declaration.is_export or self._is_member_export(declaration)
         if is_export and is_constant:
             return
-        message = f"`:=` quando o tipo já aparece no valor, aqui `{declared}` está repetido"
-        self.add(name.line, REQUIRED, message, section, "redundant-type")
+        message = f"o tipo `{declared}` está repetido, porque já aparece no valor"
+        solution = f"troque `: {type_text(variable.type_tokens)} =` por `:=`"
+        self.add(name.line, REQUIRED, message, solution, section, "redundant-type")
 
     def _is_member_export(self, declaration: Declaration) -> bool:
         return any(m.statement is declaration.statement and m.is_export for m in self.members)
@@ -1215,34 +1325,40 @@ class ScriptChecker:
                 kinds.append(member.kind)
             for kind in dict.fromkeys(kinds):
                 if kind == "tool" and member.statement.line != 1:
-                    message = "`@tool` na primeira linha, aqui está em outra"
-                    self.add(member.statement.line, REQUIRED, message, section, "tool-line")
+                    message = "`@tool` não está na primeira linha"
+                    solution = "mova o `@tool` para a primeira linha"
+                    self.add(
+                        member.statement.line, REQUIRED, message, solution, section, "tool-line"
+                    )
                 elif previous and HEADER_ORDER.index(kind) < HEADER_ORDER.index(previous):
-                    message = f"`{kind}` antes de `{previous}`, aqui está depois"
-                    self.add(member.statement.line, REQUIRED, message, section, "header-order")
+                    message = f"`{kind}` está depois de `{previous}`"
+                    solution = f"mova o `{kind}` para antes do `{previous}`"
+                    self.add(
+                        member.statement.line, REQUIRED, message, solution, section, "header-order"
+                    )
                 else:
                     previous = kind
         for member in self.members:
             tokens = member.statement.tokens
             if member.kind == "class_name" and any(t.text == "extends" for t in tokens):
                 # O guia não ordena isto, mas todos os exemplos dele são assim.
-                message = (
-                    "`class_name` e `extends` em linhas separadas, como nos exemplos do guia, "
-                    "aqui estão na mesma"
-                )
-                self.add(member.line, RECOMMENDED, message, section, "header-same-line")
+                message = "`class_name` e `extends` estão na mesma linha"
+                solution = "passe o `extends` para a linha de baixo"
+                self.add(member.line, RECOMMENDED, message, solution, section, "header-same-line")
         header: Declaration | None = None
         for member in self.members:
             if member.kind in ("class_name", "extends"):
                 header = header or member
             elif header and any(a.text == "@static_unload" for a in member.annotations):
-                message = f"`@static_unload` antes de `{header.kind}`, aqui está depois"
-                self._recommend_order(member, message, "static-unload-order")
+                message = f"`@static_unload` está depois de `{header.kind}`"
+                solution = f"mova o `@static_unload` para antes do `{header.kind}`"
+                self._recommend_order(member, message, solution, "static-unload-order")
         headers = [m.statement.line for m in self.members if m.kind in ("class_name", "extends")]
         docs = [c.line for c in self.script.comments if re.match(r"##(?!#)", c.text)]
         if headers and docs and docs[0] < headers[-1]:
-            message = "documentação da classe depois do `extends`, aqui está antes"
-            self.add(docs[0], REQUIRED, message, section, "header-doc")
+            message = "a documentação da classe está antes do cabeçalho"
+            solution = "mova a documentação para depois do `class_name` e do `extends`"
+            self.add(docs[0], REQUIRED, message, solution, section, "header-doc")
 
     # Membros: ordem, linhas em branco, variáveis e nomes privados
 
@@ -1252,7 +1368,7 @@ class ScriptChecker:
         self._check_public_first(members, inherited)
         self._check_blank_lines_around(members, is_inner=owner is not None)
         self._check_member_variables(members)
-        self._check_virtual_names(members, inherited, owner)
+        self._check_virtual_names(members, inherited)
         self._check_private_names(members, owner)
         for member in members:
             if member.kind == "func":
@@ -1268,8 +1384,11 @@ class ScriptChecker:
         if body and body[0].tokens[0].text == "extends":
             parts.append("`extends`")
         if parts:
-            message = f"classe interna declarada numa linha só, aqui {' e '.join(parts)} está fora"
-            self.add(member.line, REQUIRED, message, "Class declaration", "inner-class-line")
+            message = f"{' e '.join(parts)} está fora da linha do `class`"
+            solution = f"ponha {' e '.join(parts)} na mesma linha do `class`"
+            self.add(
+                member.line, REQUIRED, message, solution, "Class declaration", "inner-class-line"
+            )
 
     def _check_order(self, members: list[Declaration], inherited: set[str]) -> None:
         latest: tuple[float, str, str] | None = None
@@ -1295,31 +1414,43 @@ class ScriptChecker:
                 continue
             if first_class is not None:
                 self._recommend_order(
-                    member, f"classes internas no fim, aqui `{name}` vem depois de uma"
+                    member,
+                    f"`{name}` vem depois de uma classe interna",
+                    f"mova `{name}` para antes da classe interna `{first_class.name.text}`",
                 )
 
             if member.kind == "func" and member.is_static:
                 if name == "_static_init" and first_method is not None:
-                    self._recommend_order(member, "`_static_init` antes dos outros métodos")
-                elif init is not None and ready_line is not None and member.line < ready_line:
-                    message = f"`_ready` logo depois de `_init`, aqui `{name}` está entre os dois"
-                    self.add(member.line, REQUIRED, message, METHODS_SECTION, "order")
-                elif first_regular is not None:
-                    message = (
-                        "métodos estáticos antes dos outros métodos, "
-                        f"aqui `{name}` vem depois de `{first_regular.name.text}`"
+                    self._recommend_order(
+                        member,
+                        "`_static_init` vem depois de outro método",
+                        f"mova `_static_init` para antes de `{first_method.name.text}`",
                     )
-                    self._recommend_order(member, message)
+                elif init is not None and ready_line is not None and member.line < ready_line:
+                    message = f"`{name}` está entre `_init` e `_ready`"
+                    solution = f"mova `{name}` para antes de `_init`"
+                    self.add(member.line, REQUIRED, message, solution, METHODS_SECTION, "order")
+                elif first_regular is not None:
+                    regular = first_regular.name.text
+                    self._recommend_order(
+                        member,
+                        f"o método estático `{name}` vem depois de `{regular}`, que não é estático",
+                        f"mova `{name}` para antes de `{regular}`",
+                    )
                 first_method = first_method or member
                 continue
             if member.kind == "var" and member.is_static:
                 static_var = static_var or member
                 if first_method is not None:
-                    message = f"propriedades antes dos métodos, aqui `{name}` vem depois"
-                    self.add(member.line, REQUIRED, message, PROPERTIES_SECTION, "order")
+                    method = first_method.name.text
+                    message = f"`{name}` vem depois do método `{method}`"
+                    solution = f"mova `{name}` para antes dos métodos"
+                    self.add(member.line, REQUIRED, message, solution, PROPERTIES_SECTION, "order")
                 elif first_plain is not None:
                     self._recommend_order(
-                        member, f"variáveis estáticas antes das outras, aqui `{name}` vem depois"
+                        member,
+                        f"a variável estática `{name}` vem depois de uma que não é estática",
+                        f"mova `{name}` para antes de `{first_plain.name.text}`",
                     )
                 continue
 
@@ -1336,7 +1467,9 @@ class ScriptChecker:
                     continue
                 if name == "_process" and physics is not None:
                     self._recommend_order(
-                        member, "`_process` antes de `_physics_process`, aqui vem depois"
+                        member,
+                        "`_process` vem depois de `_physics_process`",
+                        "mova `_process` para antes de `_physics_process`",
                     )
                 elif name in ("_process", "_physics_process"):
                     # O exemplo completo do guia põe `_unhandled_input` antes de `_physics_process`.
@@ -1345,14 +1478,15 @@ class ScriptChecker:
                     if before is not None:
                         self._recommend_order(
                             member,
-                            f"`{name}` antes dos demais métodos do Godot, "
-                            f"aqui vem depois de `{before}`",
+                            f"`{name}` vem depois de `{before}`",
+                            f"mova `{name}` para antes de `{before}`",
                         )
                 elif name == "_init":
                     init = member
                     if enter_tree is not None:
-                        message = "`_init` antes de `_enter_tree`, aqui vem depois"
-                        self.add(member.line, REQUIRED, message, METHODS_SECTION, "order")
+                        message = "`_init` vem depois de `_enter_tree`"
+                        solution = "mova `_init` para antes de `_enter_tree`"
+                        self.add(member.line, REQUIRED, message, solution, METHODS_SECTION, "order")
                 elif self._order_key(member, inherited) == "virtual":
                     other_virtuals.append(name)
                 if name == "_physics_process":
@@ -1365,28 +1499,35 @@ class ScriptChecker:
             if key == "overridden_func" and latest is not None and latest[0] > rank:
                 self._recommend_order(
                     member,
-                    f"{label} antes dos outros métodos, "
-                    f"aqui `{name}` vem depois de `{latest[2]}`",
+                    f"`{name}` sobrescreve um método e vem depois de `{latest[2]}`",
+                    f"mova `{name}` para a parte de {label}, antes de {latest[1]}",
                 )
                 continue
             section = PROPERTIES_SECTION if rank < ORDER["init"][0] else METHODS_SECTION
             if latest is not None and rank < latest[0]:
-                message = f"{label} antes de {latest[1]}, aqui `{name}` vem depois de `{latest[2]}`"
-                self.add(member.line, REQUIRED, message, section, "order")
+                message = f"`{name}` vem depois de `{latest[2]}`"
+                solution = (
+                    f"mova `{name}` para antes de {latest[1]}"
+                    if label == f"`{name}`"
+                    else f"mova `{name}` para a parte de {label}, antes de {latest[1]}"
+                )
+                self.add(member.line, REQUIRED, message, solution, section, "order")
             elif member.kind != "func" and first_method is not None:
-                message = f"propriedades antes dos métodos, aqui `{name}` vem depois"
-                self.add(member.line, REQUIRED, message, section, "order")
+                method = first_method.name.text
+                message = f"`{name}` vem depois do método `{method}`"
+                solution = f"mova `{name}` para antes dos métodos"
+                self.add(member.line, REQUIRED, message, solution, section, "order")
             else:
                 if member.kind in ("signal", "enum") and static_var is not None:
-                    message = (
-                        f"{label} antes das variáveis, "
-                        f"aqui `{name}` vem depois de `{static_var.name.text}`"
-                    )
-                    self.add(member.line, REQUIRED, message, section, "order")
+                    variable = static_var.name.text
+                    message = f"`{name}` vem depois da variável `{variable}`"
+                    solution = f"mova `{name}` para a parte de {label}, antes de `{variable}`"
+                    self.add(member.line, REQUIRED, message, solution, section, "order")
                 if member.kind == "const" and static_var is not None:
                     self._recommend_order(
                         member,
-                        f"constantes antes das variáveis estáticas, aqui `{name}` vem depois",
+                        f"a constante `{name}` vem depois de uma variável estática",
+                        f"mova `{name}` para antes de `{static_var.name.text}`",
                     )
                 latest = (rank, label, name)
             if member.kind == "func":
@@ -1399,26 +1540,27 @@ class ScriptChecker:
             return
         rank, label, name = latest
         if rank > ORDER["virtual"][0]:
-            message = f"métodos do Godot antes de {label}, aqui `_enter_tree` vem depois de `{name}`"
-            self.add(member.line, REQUIRED, message, METHODS_SECTION, "order")
+            message = f"`_enter_tree` vem depois de `{name}`"
+            solution = f"mova `_enter_tree` para a parte de métodos do Godot, antes de {label}"
+            self.add(member.line, REQUIRED, message, solution, METHODS_SECTION, "order")
         elif rank >= ORDER["ready"][0]:
-            message = f"`_enter_tree` entre `_init` e `_ready`, aqui vem depois de `{name}`"
-            self._recommend_order(member, message)
+            message = f"`_enter_tree` vem depois de `{name}`"
+            solution = "mova `_enter_tree` para depois de `_init` e antes de `_ready`"
+            self._recommend_order(member, message, solution)
 
     def _recommend_order(
-        self, member: Declaration, message: str, rule: str = "order-list"
+        self, member: Declaration, message: str, solution: str, rule: str = "order-list"
     ) -> None:
-        self.add(member.line, RECOMMENDED, message, "Code order", rule)
+        self.add(member.line, RECOMMENDED, message, solution, "Code order", rule)
 
     def _review_class_specific(
         self, member: Declaration, latest: tuple[float, str, str] | None
     ) -> None:
         if latest is not None and latest[0] > ORDER["virtual"][0]:
-            message = (
-                f"`{member.name.text}` sobrescreve um método do Godot? "
-                "Se sim, deve vir antes dos seus métodos"
-            )
-            self.add(member.line, REVIEW, message, METHODS_SECTION, "order-unclear")
+            question = f"`{member.name.text}` é um método do projeto, e não do Godot?"
+            problem = f"`{member.name.text}` é um método do Godot e vem depois de `{latest[2]}`"
+            solution = f"mova-o para antes de {latest[1]}"
+            self.ask(member.line, question, problem, solution, METHODS_SECTION, "order-unclear")
 
     def _check_public_first(self, members: list[Declaration], inherited: set[str]) -> None:
         """Públicos antes de privados nos grupos que a ordem principal trata como um só."""
@@ -1440,8 +1582,8 @@ class ScriptChecker:
             elif group in first_private:
                 self._recommend_order(
                     member,
-                    f"públicos antes de privados, aqui `{name}` vem depois de "
-                    f"`{first_private[group]}`",
+                    f"`{name}` é público e vem depois de `{first_private[group]}`, que é privado",
+                    f"mova `{name}` para antes de `{first_private[group]}`",
                     "public-first",
                 )
 
@@ -1482,8 +1624,12 @@ class ScriptChecker:
                 counts.append(runs[-1] if runs else 0)
             wrong = next((count for count in counts if count not in allowed), None)
             if wrong is not None:
-                message = f"duas linhas em branco em volta de funções e classes, aqui há {wrong}"
-                self.add(line, REQUIRED, message, "Blank lines", "blank-lines", (start, line))
+                count = plural(wrong, "linha", "linhas")
+                message = f"há {count} em branco em volta de uma função ou classe"
+                solution = "deixe duas linhas em branco"
+                self.add(
+                    line, REQUIRED, message, solution, "Blank lines", "blank-lines", (start, line)
+                )
 
     def _last_line_with_comments(self, above: Declaration, below: Declaration) -> int:
         """Última linha do bloco de cima, com os comentários que ainda têm o recuo dele."""
@@ -1513,11 +1659,20 @@ class ScriptChecker:
             name = member.name.text
             users = [m for m in members if m is not member and self._uses_member(m, name)]
             if len(users) == 1 and users[0].kind == "func" and users[0].name:
-                message = (
-                    f"o valor de `{name}` precisa sobreviver fora de `{users[0].name.text}`, "
+                user = users[0].name.text
+                question = (
+                    f"o valor de `{name}` precisa sobreviver fora de `{user}`, "
                     "o único método que a usa?"
                 )
-                self.add(member.line, REVIEW, message, "Member variables", "member-variable")
+                # A comparação é só pelo nome: em outro arquivo, ele pode ser de outra variável.
+                files = self.project.other_files_with(name, self.path)
+                if files:
+                    places = ", ".join(f"`{file}`" for file in files)
+                    question += f" O nome também aparece em {places}"
+                problem = f"só `{user}` usa `{name}`, e o valor não precisa sobreviver fora dele"
+                solution = f"declare `{name}` dentro de `{user}`"
+                section = "Member variables"
+                self.ask(member.line, question, problem, solution, section, "member-variable")
 
     def _uses_member(self, user: Declaration, name: str) -> bool:
         statements = [user.statement, *user.statement.walk()]
@@ -1535,9 +1690,7 @@ class ScriptChecker:
                     return True
         return False
 
-    def _check_virtual_names(
-        self, members: list[Declaration], inherited: set[str], owner: Declaration | None
-    ) -> None:
+    def _check_virtual_names(self, members: list[Declaration], inherited: set[str]) -> None:
         for member in members:
             if member.kind != "func" or member.name is None or member.is_static:
                 continue
@@ -1545,19 +1698,11 @@ class ScriptChecker:
             if name.startswith("_") or name in inherited:
                 continue
             if any(a.text == "@abstract" for a in member.annotations):
-                message = f"`_` antes do nome de método que deve ser sobrescrito, aqui é `{name}`"
-                self.add(member.line, REQUIRED, message, FUNCTIONS_SECTION, "virtual-name")
-            elif self._is_stub(member) and self._is_public(name, owner):
-                message = f"`{name}` só tem `pass`: deve ser sobrescrito? Se sim, leva `_` no nome"
-                self.add(member.line, REVIEW, message, FUNCTIONS_SECTION, "virtual-name")
-
-    @staticmethod
-    def _is_stub(function: Declaration) -> bool:
-        tokens = function.statement.tokens
-        body = function.statement.children
-        if body:
-            return len(body) == 1 and [t.text for t in body[0].tokens] == ["pass"]
-        return [t.text for t in tokens[-2:]] == [":", "pass"]
+                message = f"`{name}` deve ser sobrescrito, mas não tem `_` no começo do nome"
+                solution = f"renomeie para `_{name}`"
+                self.add(
+                    member.line, REQUIRED, message, solution, FUNCTIONS_SECTION, "virtual-name"
+                )
 
     def _check_private_names(self, members: list[Declaration], owner: Declaration | None) -> None:
         for member in members:
@@ -1569,8 +1714,9 @@ class ScriptChecker:
             name = member.name.text
             if name.startswith("_") or self._is_public(name, owner):
                 continue
-            message = f"`_` antes de nome privado, aqui é `{name}`, que nenhum outro arquivo usa"
-            self.add(member.line, REQUIRED, message, FUNCTIONS_SECTION, "private-name")
+            message = f"nenhum outro arquivo usa `{name}`, mas o nome não tem `_` no começo"
+            solution = f"renomeie para `_{name}`"
+            self.add(member.line, REQUIRED, message, solution, FUNCTIONS_SECTION, "private-name")
 
     def _is_public(self, name: str, owner: Declaration | None) -> bool:
         """Diz se o nome aparece em outro arquivo ou, numa classe interna, fora dela."""
@@ -1592,20 +1738,29 @@ class ScriptChecker:
         statement = function.statement
         body = list(statement.walk())
         for line, count in self._long_blank_runs(statement):
-            message = f"uma linha em branco entre as seções da função, aqui há {count}"
+            message = f"há {count} linhas em branco seguidas dentro da função"
+            solution = "deixe só uma linha em branco"
             span = (line - count, line)
-            self.add(line, REQUIRED, message, "Blank lines", "blank-lines-inside", span)
+            self.add(line, REQUIRED, message, solution, "Blank lines", "blank-lines-inside", span)
         has_blank_line = any(
             self.script.is_blank(line) for line in range(statement.line + 1, statement.end_line)
         )
         is_long = len(body) >= LOGICAL_SECTIONS_MIN_STATEMENTS
         if is_long and not has_blank_line and function.name is not None:
             message = (
-                "linha em branco entre as partes da função, "
-                f"aqui `{function.name.text}` tem {len(body)} instruções e nenhuma"
+                f"`{function.name.text}` tem {len(body)} instruções e nenhuma linha em branco"
             )
+            solution = "separe as partes da função com uma linha em branco"
             span = (statement.line, statement.end_line)
-            self.add(function.line, RECOMMENDED, message, "Blank lines", "logical-sections", span)
+            self.add(
+                function.line,
+                RECOMMENDED,
+                message,
+                solution,
+                "Blank lines",
+                "logical-sections",
+                span,
+            )
         for child in body:
             declaration = self.declared[id(child)]
             if declaration and declaration.kind == "var" and declaration.name:
@@ -1636,17 +1791,20 @@ class ScriptChecker:
             tokens = statement.tokens
             variable = read_variable(tokens, declaration.keyword_index + 1, len(tokens))
             if is_fixed_value(variable.value):
-                message = (
-                    "variável local perto do primeiro uso, "
-                    f"aqui `{name.text}` só é usada a partir da linha {target.line}"
+                message = f"`{name.text}` só é usada a partir da linha {target.line}"
+                solution = f"mova a declaração para logo antes da linha {target.line}"
+                self.add(
+                    name.line, REQUIRED, message, solution, "Local variables", "local-variable"
                 )
-                self.add(name.line, REQUIRED, message, "Local variables", "local-variable")
                 return
-            message = (
-                f"`{name.text}` pode descer para perto do primeiro uso, "
-                f"na linha {target.line}, sem mudar o resultado?"
+            question = (
+                f"`{name.text}` precisa ficar longe do primeiro uso, "
+                f"na linha {target.line}, para não mudar o resultado?"
             )
-            self.add(name.line, REVIEW, message, "Local variables", "local-variable")
+            problem = f"`{name.text}` está longe do primeiro uso, na linha {target.line}"
+            solution = f"mova a declaração para logo antes da linha {target.line}"
+            section = "Local variables"
+            self.ask(name.line, question, problem, solution, section, "local-variable")
 
     def _declares_local(self, statement: Statement) -> bool:
         declaration = self.declared[id(statement)]
@@ -1687,14 +1845,89 @@ def is_all_caps(name: str) -> bool:
     return len(re.findall(r"[A-Z]", name)) > 1 and name == name.upper()
 
 
-def acronym_question(name: str) -> str:
-    return f"`{name}` é uma sigla? Se não for, o nome deve estar em PascalCase"
+def acronym_question(name: str) -> tuple[str, str, str]:
+    """A pergunta, o problema e a solução para um nome todo em maiúsculas."""
+    question = f"`{name}` é uma sigla?"
+    problem = f"`{name}` está todo em maiúsculas, mas não é uma sigla"
+    return question, problem, f"renomeie para `{to_pascal_case(name)}`"
+
+
+def type_text(tokens: list[Token]) -> str:
+    return "".join(token.text for token in tokens).replace(",", ", ")
+
+
+def literal_type(value: list[Token]) -> str:
+    """O tipo de um valor escrito direto no código, como `-1` ou `"a"`. Vazio nos outros casos."""
+    if len(value) == 2 and value[0].text in ("-", "+") and value[1].kind == "number":
+        value = value[1:]
+    if len(value) != 1:
+        return ""
+    text = value[0].text
+    if value[0].kind == "number":
+        is_integer = text[:2].lower() in ("0x", "0b") or re.fullmatch(r"[\d_]+", text)
+        return "int" if is_integer else "float"
+    if value[0].kind == "string":
+        return {"&": "StringName", "^": "NodePath"}.get(text[0], "String")
+    return "bool" if text in ("true", "false") else ""
+
+
+def separated(digits: str, size: int) -> str:
+    """Os dígitos com um `_` a cada `size`, a partir da direita."""
+    first = len(digits) % size
+    parts = [digits[:first]] if first else []
+    return "_".join(parts + [digits[i : i + size] for i in range(first, len(digits), size)])
+
+
+def double_quoted(text: str, body: str) -> str:
+    """O texto com aspas duplas, se bastar trocar as aspas. `body` é o texto sem o prefixo."""
+    size = 3 if body.startswith("'''") else 1
+    inside = body[size:-size]
+    if any(char in inside for char in "\"'\n"):
+        return "troque as aspas simples por duplas"
+    prefix = text[: len(text) - len(body)]
+    quotes = '"' * size
+    return f"`{prefix}{quotes}{inside}{quotes}`"
+
+
+def single_quoted(text: str, body: str) -> str:
+    """O texto com aspas simples e sem os escapes, se bastar trocar as aspas."""
+    inside = body[1:-1]
+    if "'" in inside or "\n" in inside:
+        return 'troque as aspas duplas por simples e tire o `\\` antes de cada `"`'
+    prefix = text[: len(text) - len(body)]
+    inside = inside.replace('\\"', '"')
+    return f"`{prefix}'{inside}'`"
 
 
 def to_snake_case(name: str) -> str:
     name = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1_\2", name)
     name = re.sub(r"(\d)([A-Z][a-z])", r"\1_\2", name)
     return re.sub(r"([a-z])([A-Z\d])", r"\1_\2", name).lower()
+
+
+def to_pascal_case(name: str) -> str:
+    prefix = "_" if name.startswith("_") else ""
+    words = re.split(r"[\W_]+", to_snake_case(name))
+    return prefix + "".join(word.capitalize() for word in words)
+
+
+def to_constant_case(name: str) -> str:
+    return to_snake_case(name).upper()
+
+
+# O nome de cada formato e a função que converte para ele.
+NAME_CASES = {
+    SNAKE_RE: ("snake_case", to_snake_case),
+    PASCAL_RE: ("PascalCase", to_pascal_case),
+    CONSTANT_RE: ("CONSTANT_CASE", to_constant_case),
+}
+
+
+def rename(name: str, pattern: re.Pattern) -> str:
+    """A solução para um nome fora do formato."""
+    case, convert = NAME_CASES[pattern]
+    fixed = convert(name)
+    return f"renomeie para `{fixed}`" if pattern.fullmatch(fixed) else f"renomeie em {case}"
 
 
 def is_type(token: Token) -> bool:
@@ -1769,16 +2002,24 @@ NODE_RE = re.compile(r'\[node name="((?:[^"\\]|\\.)*)"(.*)\]\s*$')
 def check_scene(text: str) -> list[Finding]:
     findings = []
     for number, line in enumerate(text.split("\n"), 1):
+        problem = ""
         match = NODE_RE.match(line)
         # Sem `type` nem `instance`, o nó foi criado e nomeado em outra cena.
         if not match or not re.search(r"\b(type|instance)=", match.group(2)):
             continue
         name, section = match.group(1), "Classes and nodes"
         if not PASCAL_RE.fullmatch(name):
-            message = f"nome de nó em PascalCase, aqui é `{name}`"
-            findings.append(Finding(number, REQUIRED, message, section, "node-name"))
+            message = f"o nome do nó `{name}` não está em PascalCase"
+            solution = rename(name, PASCAL_RE)
+            level, rule = REQUIRED, "node-name"
         elif is_all_caps(name):
-            findings.append(Finding(number, REVIEW, acronym_question(name), section, "acronym"))
+            message, problem, solution = acronym_question(name)
+            level, rule = REVIEW, "acronym"
+        else:
+            continue
+        findings.append(
+            Finding(number, level, message, section, rule, solution=solution, problem=problem)
+        )
     return findings
 
 
@@ -1786,8 +2027,13 @@ def check_file_name(path: str) -> list[Finding]:
     stem = Path(path).stem
     if FILE_NAME_RE.fullmatch(stem):
         return []
-    message = f"nome de arquivo em snake_case, aqui é `{Path(path).name}`"
-    return [Finding(0, REQUIRED, message, "File names", "file-name")]
+    message = f"o nome do arquivo `{Path(path).name}` não está em snake_case"
+    fixed = re.sub(r"\W+", "_", to_snake_case(stem)).strip("_")
+    if FILE_NAME_RE.fullmatch(fixed):
+        solution = f"renomeie o arquivo para `{fixed}{Path(path).suffix}`"
+    else:
+        solution = "renomeie o arquivo em snake_case"
+    return [Finding(0, REQUIRED, message, "File names", "file-name", solution=solution)]
 
 
 # --------------------------------------------------------------------------------------------------
@@ -1796,14 +2042,14 @@ def check_file_name(path: str) -> list[Finding]:
 
 
 class ProjectChecker:
-    def __init__(self, root: Path, base: str | None):
-        self.root = root
-        self.repository = Repository(root)
-        self.commit = self.repository.starting_point(base or self.repository.default_base())
+    def __init__(self, repository: Repository, commit: str):
+        self.root = repository.root
+        self.repository = repository
+        self.commit = commit
         self.changes = [
             change
             for change in self.repository.changes(self.commit)
-            if not change.path.startswith("addons/")
+            if not change.path.startswith(ADDONS)
         ]
 
     def check(self) -> list[tuple[str, Finding]]:
@@ -1821,7 +2067,7 @@ class ProjectChecker:
         return results
 
     def _read_project(self) -> None:
-        paths = [p for p in self.repository.files() if not p.startswith("addons/")]
+        paths = [p for p in self.repository.files() if not p.startswith(ADDONS)]
         code = {p: read_text(self.root, p) for p in paths if is_code(p)}
         words = {p: names_in(p, text) for p, text in code.items()}
         texts = {p: text for p, text in code.items() if p.endswith(".gd")}
@@ -1889,45 +2135,23 @@ def guide_links() -> dict[str, str]:
     return links
 
 
-def quote_for(finding: Finding) -> str:
+def quote_for(finding: Finding) -> str | None:
     if finding.rule == "order" and finding.section == PROPERTIES_SECTION:
         return PROPERTIES_ORDER_QUOTE
-    return GUIDE_QUOTES[finding.rule]
+    return GUIDE_QUOTES.get(finding.rule)
 
 
-def report(root: Path, results: list[tuple[str, Finding]], max_results: int) -> None:
-    links = guide_links()
-    print_results(
-        root,
-        results,
-        max_results,
-        header=f"guia: {markdown_link(GUIDE_PATH.name, GUIDE_PATH.as_posix())}",
-        detail=lambda finding: f"guia: {links[quote_for(finding)]}",
-    )
+def check_project(repository: Repository, commit: str) -> list[tuple[str, Finding]]:
+    """Os resultados das mudanças feitas depois de `commit`."""
+    return ProjectChecker(repository, commit).check()
 
 
-def check_branch(root: Path, base: str | None, max_results: int) -> list[tuple[str, Finding]]:
+def version_warning(root: Path) -> str:
     version = godot_version(root)
-    if version is not None and version > GUIDE_VERSION:
-        print(
-            f"aviso: o projeto usa o Godot {version[0]}.{version[1]}, "
-            f"mas o script segue o guia do {GUIDE_VERSION[0]}.{GUIDE_VERSION[1]}: "
-            f"{GUIDE_URL}\n",
-            flush=True,
-        )
-    results = ProjectChecker(root, base).check()
-    report(root, results, max_results)
-    return results
-
-
-def main() -> int:
-    return run(
-        check_branch,
-        description="Confere se as mudanças da branch seguem o GDScript style guide do Godot.",
-        epilog=f"Guia {'.'.join(map(str, GUIDE_VERSION))}: {GUIDE_URL}",
-        max_results=MAX_RESULTS,
+    if version is None or version <= GUIDE_VERSION:
+        return ""
+    return (
+        f"aviso: o projeto usa o Godot {version[0]}.{version[1]}, "
+        f"mas o script segue o guia do {GUIDE_VERSION[0]}.{GUIDE_VERSION[1]}: "
+        f"{GUIDE_URL}\n\n"
     )
-
-
-if __name__ == "__main__":
-    sys.exit(main())
