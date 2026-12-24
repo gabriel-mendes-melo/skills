@@ -14,6 +14,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
+from urllib.parse import quote, unquote
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).parent))
@@ -390,6 +391,7 @@ class BranchTest(unittest.TestCase):
         rules: dict[str, bool] | None = None,
         folder: Path | None = None,
         before: str = "pass",
+        arguments: tuple[str, ...] = (),
     ) -> subprocess.CompletedProcess:
         code = (
             "import sys; sys.path.insert(0, sys.argv.pop(1)); "
@@ -397,7 +399,7 @@ class BranchTest(unittest.TestCase):
             f"checker.RULES.update({rules or ALL_RULES_ON}); {before}; sys.exit(checker.main())"
         )
         scripts = str(Path(checker.__file__).parent)
-        command = [sys.executable, "-B", "-c", code, scripts, "--base", "HEAD"]
+        command = [sys.executable, "-B", "-c", code, scripts, "--base", "HEAD", *arguments]
         return subprocess.run(command, cwd=folder or self.root, capture_output=True, encoding="utf-8")
 
     def test_ignores_code_from_before_the_branch(self):
@@ -411,7 +413,7 @@ class BranchTest(unittest.TestCase):
         self.write("new.gd", "extends Node\n\nvar _a := 0\n")
         result = self.run_script()
         self.assertEqual(1, result.returncode, result.stdout + result.stderr)
-        self.assertIn("new.gd:3\n  obrigatório", result.stdout)
+        self.assertIn("[new.gd:3](new.gd#L3)\n   - obrigatório", result.stdout)
         self.assertIn("[Inferred types: ambiguous-type]", result.stdout)
 
     def test_links_open_the_code_and_the_guide(self):
@@ -419,29 +421,60 @@ class BranchTest(unittest.TestCase):
         folder = self.root / "scenes"
         folder.mkdir()
         output = self.run_script(folder=folder).stdout
-        self.assertIn("../new.gd:3\n", output)
-        path = Path(re.match(r"guia: (.*)\n\n", output).group(1))
-        self.assertEqual(1, output.count(str(path)))
-        name, line = re.search(r"  guia: (.*):(\d+)\n", output).groups()
+        self.assertIn("[../new.gd:3](../new.gd#L3)\n", output)
+        path = Path(unquote(re.match(r"guia: \[4\.8\.rst\]\((.*)\)\n\n", output).group(1)))
+        self.assertEqual(1, output.count("](" + quote(path.as_posix(), safe="/:")))
+        name, line = re.search(r"   - guia: (.*):(\d+)\n", output).groups()
         self.assertEqual(path.name, name)
         quoted = path.read_text(encoding="utf-8").split("\n")[int(line) - 1]
         self.assertIn(checker.GUIDE_QUOTES["ambiguous-type"], quoted)
 
+    def test_links_escape_the_path(self):
+        self.write("My File (1).tscn", '[node name="A" type="Node"]\n')
+        output = self.run_script().stdout
+        self.assertIn("[My File (1).tscn](My%20File%20%281%29.tscn)\n", output)
+
     def test_numbers_the_results(self):
         self.write("new.gd", "extends Node\n\nvar _a := 0\nvar _b := 0\n")
         output = self.run_script().stdout
-        numbers = re.findall(r"^(\d+)\. new\.gd:\d+\n  \S", output, re.M)
+        numbers = re.findall(r"^(\d+)\. \[new\.gd:\d+\]\(new\.gd#L\d+\)\n   - \S", output, re.M)
         self.assertEqual([str(i) for i in range(1, len(numbers) + 1)], numbers)
-        self.assertEqual(output.count("  guia: "), len(numbers))
+        self.assertEqual(output.count("   - guia: "), len(numbers))
         self.assertGreater(len(numbers), 1)
+
+    def test_limits_the_results(self):
+        self.write("new.gd", "extends Node\n\nvar _a := 0\nvar _b := 0\nvar _c := 0\n")
+        full = self.run_script().stdout
+        items = re.findall(r"^\d+\. .*\n   - .*\n   - .*\n", full, re.M)
+        self.assertGreater(len(items), 2)
+        for limit, has_more in ((2, True), (len(items), False)):
+            with self.subTest(limit=limit):
+                output = self.run_script(before=f"checker.MAX_RESULTS = {limit}").stdout
+                shown = re.findall(r"^\d+\. .*\n   - .*\n   - .*\n", output, re.M)
+                self.assertEqual(items[:limit], shown)
+                self.assertIn(f"\n{limit} obrigatório", output)
+                self.assertEqual(has_more, "aviso: há mais resultados" in output)
+                option = self.run_script(arguments=("--max-results", str(limit))).stdout
+                self.assertEqual(output, option)
+        invalid = self.run_script(arguments=("--max-results", "0"))
+        self.assertEqual(2, invalid.returncode)
+        self.assertIn("erro: o --max-results", invalid.stderr)
+
+    def test_warns_above_the_default_limit(self):
+        self.write("new.gd", "extends Node\n")
+        default = checker.MAX_RESULTS
+        for limit, warns in ((default, False), (default + 1, True)):
+            with self.subTest(limit=limit):
+                output = self.run_script(arguments=("--max-results", str(limit))).stdout
+                self.assertEqual(warns, f"aviso: acima de {default} resultados" in output)
 
     def test_reports_wrong_encoding(self):
         self.write("new.gd", "\ufeffextends Node\n")
         (self.root / "latin.gd").write_bytes(b"extends Node\n# ol\xe1 mundo\n")
         result = self.run_script()
         self.assertEqual(1, result.returncode, result.stdout + result.stderr)
-        self.assertIn("new.gd:1\n  obrigatório", result.stdout)
-        self.assertIn("latin.gd:2\n  obrigatório", result.stdout)
+        self.assertIn("[new.gd:1](new.gd#L1)\n   - obrigatório", result.stdout)
+        self.assertIn("[latin.gd:2](latin.gd#L2)\n   - obrigatório", result.stdout)
 
     def test_disabled_rules_for_other_files(self):
         self.write("BadName.gd", "extends Node\n")
