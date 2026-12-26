@@ -28,7 +28,7 @@ Cada grupo ligado tem a sua lista, com um título. O `--reviews` não tem títul
 
 Resultados:
     obrigatório  quebra uma ordem do guia ou uma regra do custom_rules
-    recomendado  não segue uma sugestão do guia
+    recomendado  não segue uma sugestão do guia ou, no custom_rules, depende do que vem depois
     a revisar    a regra não se resolve só pelos símbolos do código
 
 Um erro num arquivo que a branch mudou para a conferência. Num outro, só vira um aviso no começo.

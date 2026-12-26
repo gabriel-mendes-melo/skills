@@ -5,12 +5,13 @@
 - Um nome em texto conta como uso, como em `call("foo")`.
 - Parâmetros, variáveis de laço e de `match`, sinais e enums ficam de fora.
 - Métodos do Godot e métodos que sobrescrevem os de uma classe mãe também ficam de fora.
+- Um membro sem `_` no começo pode só não ter uso ainda, e por isso é só uma recomendação.
 - Modelos de script (`script_templates`) não contam.
 """
 
 from __future__ import annotations
 
-from findings import Findings, Place, Rule
+from findings import RECOMMENDED, REQUIRED, Findings, Place, Rule
 from parser import Declaration
 from project import ADDONS
 from rules.utils.engine_methods import is_engine_method
@@ -50,6 +51,7 @@ def _check_member(
     kind, action = KINDS[member.kind]
     what = f"{kind} `{name}`"
     may_be_from_engine = member.kind == "func" and _is_from_engine(usage, scope, name) is None
+    is_public = not name.startswith("_")
     places = [Place(scope.path, member.line, member.line)]
     if may_be_from_engine:
         extends = usage.project.extends_line(scope.header)
@@ -59,16 +61,23 @@ def _check_member(
         question = f"{what} é {action} em algum destes lugares: {_places(doubts)}?"
         if may_be_from_engine:
             question = f"{what} sobrescreve um método do Godot ou {question.removeprefix(what)[1:]}"
-        _ask_if_dead(findings, member.line, what, action, question, places)
+        _ask_if_dead(findings, member.line, what, action, question, places, is_public)
     elif may_be_from_engine:
         question = f"`{name}` sobrescreve um método do Godot?"
-        _ask_if_dead(findings, member.line, what, action, question, places)
+        _ask_if_dead(findings, member.line, what, action, question, places, is_public)
     else:
-        _add_dead(findings, member.line, what, action)
+        _add_dead(findings, member.line, what, action, is_public)
 
 
-def _add_dead(findings: Findings, line: int, what: str, action: str) -> None:
-    findings.required(DEAD_CODE, line, f"{what} nunca é {action}", f"apague {what}")
+def _add_dead(
+    findings: Findings, line: int, what: str, action: str, is_public: bool = False
+) -> None:
+    add = findings.recommended if is_public else findings.required
+    add(DEAD_CODE, line, f"{what} nunca é {action}", _solution(what, is_public))
+
+
+def _solution(what: str, is_public: bool) -> str:
+    return f"se ela não for ter uso, apague {what}" if is_public else f"apague {what}"
 
 
 def _ask_if_dead(
@@ -78,10 +87,18 @@ def _ask_if_dead(
     action: str,
     question: str,
     places: list[Place],
+    is_public: bool,
 ) -> None:
     problem = f"{what} nunca é {action}"
-    solution = f"apague {what}"
-    findings.review(DEAD_CODE, line, question, problem, solution, places=tuple(places))
+    findings.review(
+        DEAD_CODE,
+        line,
+        question,
+        problem,
+        _solution(what, is_public),
+        places=tuple(places),
+        level_if_no=RECOMMENDED if is_public else REQUIRED,
+    )
 
 
 def _place_around(use: Use) -> Place:

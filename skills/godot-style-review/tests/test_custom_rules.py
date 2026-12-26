@@ -6,7 +6,7 @@ import unittest
 
 from support import AllRulesTestCase, GitTestCase
 
-from findings import REQUIRED, REVIEW, CheckError, Place
+from findings import RECOMMENDED, REQUIRED, REVIEW, CheckError, Place
 from git import Repository
 from linter import check_custom_rules, check_texts
 
@@ -29,12 +29,21 @@ class DeadCodeTest(AllRulesTestCase):
             self.assertTrue(finding.solution, finding.message)
 
     def test_never_used(self):
-        self.assert_found("var a = 1\n", (1, REQUIRED))
-        self.assert_found("const A = 1\n", (1, REQUIRED))
-        self.assert_found("func a():\n\tpass\n", (1, REQUIRED))
-        self.assert_found("static func a():\n\tpass\n", (1, REQUIRED))
-        self.assert_found("@export var a = 1\n", (1, REQUIRED))
-        self.assert_found("class B:\n\tvar a = 1\n", (2, REQUIRED))
+        self.assert_found("var a = 1\n", (1, RECOMMENDED))
+        self.assert_found("const A = 1\n", (1, RECOMMENDED))
+        self.assert_found("func a():\n\tpass\n", (1, RECOMMENDED))
+        self.assert_found("static func a():\n\tpass\n", (1, RECOMMENDED))
+        self.assert_found("@export var a = 1\n", (1, RECOMMENDED))
+        self.assert_found("class B:\n\tvar a = 1\n", (2, RECOMMENDED))
+
+    def test_private_members_are_required(self):
+        self.assert_found("var _a = 1\n", (1, REQUIRED))
+        self.assert_found("const _A = 1\n", (1, REQUIRED))
+        self.assert_found("func _a():\n\tpass\n", (1, REQUIRED))
+        for name, level in (("a", RECOMMENDED), ("_a", REQUIRED)):
+            code = f"func {name}():\n\tpass\n" + in_ready(f'print("not {name} call")')
+            finding = check_texts({"a.gd": code}, {})["a.gd"][0]
+            self.assertEqual((REVIEW, level), (finding.level, finding.level_if_no))
 
     def test_used_in_the_class(self):
         self.assert_found("var a = 1\n" + in_ready("print(a)"))
@@ -45,18 +54,18 @@ class DeadCodeTest(AllRulesTestCase):
         self.assert_found("const A = 1\nclass B:\n\tfunc _init():\n\t\tprint(A)\n")
 
     def test_writing_is_not_reading(self):
-        self.assert_found("var a = 1\n" + in_ready("a = 2"), (1, REQUIRED))
-        self.assert_found("var a = 1\n" + in_ready("self.a += 2"), (1, REQUIRED))
+        self.assert_found("var a = 1\n" + in_ready("a = 2"), (1, RECOMMENDED))
+        self.assert_found("var a = 1\n" + in_ready("self.a += 2"), (1, RECOMMENDED))
         self.assert_found("var a = 1\n" + in_ready("a += 1", "print(a)"))
 
     def test_setter_makes_writing_count(self):
         code = "var a = 1:\n\tset(value):\n\t\tprint(value)\n"
         self.assert_found(code + in_ready("a = 2"))
-        self.assert_found(code, (1, REQUIRED))
+        self.assert_found(code, (1, RECOMMENDED))
         self.assert_found("var a: set = _set_a\nfunc _set_a(b):\n\tprint(b)\n" + in_ready("a = 2"))
 
     def test_recursion_is_not_a_call(self):
-        self.assert_found("func a():\n\ta()\n", (1, REQUIRED))
+        self.assert_found("func a():\n\ta()\n", (1, RECOMMENDED))
 
     def test_local_variables(self):
         self.assert_found(in_ready("var a = 1"), (2, REQUIRED))
@@ -74,8 +83,8 @@ class DeadCodeTest(AllRulesTestCase):
         self.assert_found("signal a\nenum B { C }\n")
 
     def test_local_name_hides_the_member(self):
-        self.assert_found("var a = 1\n" + in_ready("var a = 2", "print(a)"), (1, REQUIRED))
-        self.assert_found("var a = 1\nfunc _input(a):\n\tprint(a)\n", (1, REQUIRED))
+        self.assert_found("var a = 1\n" + in_ready("var a = 2", "print(a)"), (1, RECOMMENDED))
+        self.assert_found("var a = 1\nfunc _input(a):\n\tprint(a)\n", (1, RECOMMENDED))
         code = "var a = 1\n" + in_ready("if b:", "\tvar a = 2", "\tprint(a)", "print(a)")
         self.assert_found(code)
 
@@ -122,7 +131,7 @@ class DeadCodeTest(AllRulesTestCase):
         self.assert_found(base, child_gd=child)
         child = "extends Base\nfunc a():\n\tsuper()\n" + in_ready("print(b)")
         self.assert_found(base, child_gd=child)
-        self.assert_found(base, (2, REQUIRED), (4, REQUIRED), child_gd="extends Node\n")
+        self.assert_found(base, (2, RECOMMENDED), (4, RECOMMENDED), child_gd="extends Node\n")
 
     def test_test_addons_call_tests(self):
         texts = {
@@ -138,13 +147,13 @@ class DeadCodeTest(AllRulesTestCase):
         self.assert_found(code, b_gd=in_ready("A.reset()"))
         self.assert_found(code, b_gd=in_ready("(foo as A).reset()"))
         self.assert_found(code, b_gd=in_ready("foo().reset()"))
-        self.assert_found("var a = 1\n", (1, REQUIRED), b_gd=in_ready("foo().a()"))
+        self.assert_found("var a = 1\n", (1, RECOMMENDED), b_gd=in_ready("foo().a()"))
 
     def test_same_name_in_another_class(self):
         code = "class_name A\nfunc reset():\n\tpass\n"
         other = "class_name C\nfunc reset():\n\tpass\n"
         call = "var x{}\n" + in_ready("x.reset()")
-        self.assert_found(code, (2, REQUIRED), c_gd=other, b_gd=call.format(": C"))
+        self.assert_found(code, (2, RECOMMENDED), c_gd=other, b_gd=call.format(": C"))
         self.assert_found(code, c_gd=other, b_gd=call.format(": A"))
         self.assert_found(code, (2, REVIEW), c_gd=other, b_gd=call.format(""))
         self.assert_found(code, (2, REVIEW), b_gd=call.format(": Timer"))
@@ -158,14 +167,14 @@ class DeadCodeTest(AllRulesTestCase):
         self.assert_found(code + in_ready('call("a")'))
         self.assert_found(code + in_ready("call(&'a')"))
         self.assert_found(code + in_ready('print("not a call")'), (1, REVIEW))
-        self.assert_found(code + in_ready('load("res://a/b.gd")'), (1, REQUIRED))
+        self.assert_found(code + in_ready('load("res://a/b.gd")'), (1, RECOMMENDED))
 
     def test_scenes(self):
         connection = '[connection signal="x" from="." to="." method="_on_x"]\n'
         self.assert_found("func _on_x():\n\tpass\n", b_tscn=connection)
         self.assert_found("var a = 1\n", b_tscn='tracks/0/path = NodePath(".:a")\n')
-        self.assert_found("@export var a = 1\n", (1, REQUIRED), b_tscn="a = 2\n")
-        self.assert_found("var a = 1\n", (1, REQUIRED), b_tscn='[node name="a" type="Node"]\n')
+        self.assert_found("@export var a = 1\n", (1, RECOMMENDED), b_tscn="a = 2\n")
+        self.assert_found("var a = 1\n", (1, RECOMMENDED), b_tscn='[node name="a" type="Node"]\n')
 
 
 class BranchTest(GitTestCase):
