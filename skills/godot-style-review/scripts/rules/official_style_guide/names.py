@@ -29,7 +29,7 @@ CLASS_NAME = Rule("class-name", CLASSES_SECTION, "Use PascalCase for class and n
 NODE_NAME = Rule("node-name", CLASSES_SECTION, "Use PascalCase for class and node names")
 # nome todo em maiúsculas é sigla?
 CLASS_ACRONYM = Rule("class-acronym", CLASSES_SECTION, "Use PascalCase for class and node names")
-ENUM_ACRONYM = Rule("enum-acronym", ENUMS_SECTION, "Use PascalCase for class and node names")
+ENUM_ACRONYM = Rule("enum-acronym", ENUMS_SECTION, "Use PascalCase for enum *names*")
 # função em snake_case
 FUNCTION_NAME = Rule("function-name", FUNCTIONS_SECTION, "to name functions and variables")
 # variável em snake_case

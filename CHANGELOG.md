@@ -18,6 +18,7 @@ O que muda em cada versão do plugin `gabriel-mendes-skills`. O que houve antes 
 - A `private-name` e a `virtual-name` não sugerem mais um nome que já existe na classe ou que é de um método do Godot, como `_process`.
 - As regras de nomes não sugerem mais uma palavra reservada, como `class`.
 - Um arquivo com erro que a branch não mudou vira um aviso, em vez de parar a revisão.
+- A `enum-acronym` cita a seção de enums do guia, e não a de classes e nós.
 
 ### Mudado
 - Uma lista final com mais de 30 itens aparece resumida na conversa. A lista inteira fica no arquivo. O limite muda com `--config max-in-chat=<número>`.
