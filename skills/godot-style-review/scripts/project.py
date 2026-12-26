@@ -213,6 +213,15 @@ class Project:
                 return []
         return []
 
+    def member_kind(self, reference: str, path: str, name: str) -> str:
+        """O que `name` é no script de `reference`, como `class`. Vazio quando não dá para saber."""
+        target = self._script_path(reference, path)
+        script = self.script(target) if target else None
+        for member in read_declarations(script.root) if script else []:
+            if member.name_text == name:
+                return member.kind
+        return ""
+
     def _script_path(self, reference: str, path: str) -> str | None:
         if reference.startswith("uid://"):
             return self.script_uids.get(reference)

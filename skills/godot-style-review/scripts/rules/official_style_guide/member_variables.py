@@ -36,6 +36,8 @@ def _check_use(
     """Confere a variável que só um método usa. Só pergunta quando o código não basta."""
     name, user = member.name_text, method.name_text
     uses = _find_uses(file, method, name)
+    if any(statement is method.statement for statement, _ in uses):
+        return  # usada na linha do `func`, onde uma variável local ainda não existe
     is_written = any(_is_write(statement, i) for statement, i in uses)
     if is_written and _reads_first(uses, name):
         return  # o método lê o que a chamada anterior deixou

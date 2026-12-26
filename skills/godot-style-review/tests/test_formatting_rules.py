@@ -60,6 +60,14 @@ class FormattingTest(RuleTestCase):
         self.assert_found(rule, in_function("if a:", "\tfoo()", "else:", "\tfoo()"))
         self.assert_found("backslash", "var a = 1 \\\n\t\t+ 2\n", (1, RECOMMENDED))
 
+    def test_parentheses(self):
+        rule = "parentheses"
+        # Sem os parênteses, o resultado mudaria. O Godot lê `-3` como um número só.
+        for needed in ("~(a | b)", "-(3 ** b)", "-(3) ** b"):
+            self.assert_found(rule, f"var a = {needed}\n")
+        for extra in ("~(a)", "-(a ** b)", "-(3)"):
+            self.assert_found(rule, f"var a = {extra}\n", (1, REQUIRED))
+
     def test_comments(self):
         self.assert_found("inline-comment", "a() # " + "x" * 73 + "\n")
         self.assert_found("inline-comment", "a() # " + "x" * 74 + "\n", (1, RECOMMENDED))
@@ -136,6 +144,9 @@ class FormattingTest(RuleTestCase):
         self.assert_found("hexadecimal-case", "var a = 0xfb\n")
         self.assert_found("missing-separator", "var a = 1000000\n", (1, REQUIRED))
         self.assert_found("missing-separator", "var a = 999999\n")
+        # Com 6 dígitos, um hexadecimal pode passar de 1 milhão.
+        self.assert_found("extra-separator", "var a = 0xfb_8c0b\n")
+        self.assert_found("extra-separator", "var a = 0xff_ff\n", (1, RECOMMENDED))
 
 
 class SolutionTest(AllRulesTestCase):
@@ -157,6 +168,25 @@ class SolutionTest(AllRulesTestCase):
             ("type-spaces", "var a:int\n", "`a: int`"),
             ("parentheses", in_function("if (a):", "\tfoo()"), "`a`"),
             ("variable-name", "var mySpeed\n", "renomeie para `my_speed`"),
+            ("variable-name", "var _posiçãoÚnica\n", "renomeie para `_posição_única`"),
+            (
+                "variable-name",
+                "var Class\n",
+                "escolha outro nome em snake_case, porque `class` é uma palavra reservada",
+            ),
+            ("variable-name", "var Match\n", "renomeie para `match`"),
+            (
+                "virtual-name",
+                "@abstract func process()\n",
+                "escolha outro nome com `_`, porque `_process` é um método do Godot",
+            ),
+            (
+                "private-name",
+                "var health\nvar _health\n",
+                "se for só de uso interno, escolha outro nome com `_`, porque `_health` já existe "
+                "na classe",
+            ),
+            ("private-name", "var health\n", "se for só de uso interno, renomeie para `_health`"),
             ("constant-name", "const maxSpeed = 1\n", "renomeie para `MAX_SPEED`"),
             ("class-name", "class my_class:\n\tvar a\n", "renomeie para `MyClass`"),
             ("ambiguous-type", "var a := 0.5\n", "troque `:=` por `: float =`"),

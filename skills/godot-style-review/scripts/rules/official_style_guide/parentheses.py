@@ -52,6 +52,11 @@ def _is_needed(group: Group) -> bool:
         if tokens[group.end - 1].kind == "number":
             return True
 
+    # O Godot lê `-3` como um número só: `-(3 ** 2)` é -9, e `-3 ** 2` é 9.
+    if left is not None and left.is_unary and tokens[group.start - 1].text == "-":
+        if tokens[group.start + 1].kind == "number" and (operators or right is not None):
+            return True
+
     if left is None and right is None:
         return False
     if any(is_boolean_operator(tokens, i) for i in inside):

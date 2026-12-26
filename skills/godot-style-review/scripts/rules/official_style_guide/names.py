@@ -100,7 +100,7 @@ def _check_name(
 
 
 def _is_all_caps(name: str) -> bool:
-    return len(re.findall(r"[A-Z]", name)) > 1 and name == name.upper()
+    return sum(char.isupper() for char in name) > 1 and name == name.upper()
 
 
 def _ask_about_acronym(rule: Rule, name: str, line: int, findings: Findings) -> None:
@@ -167,6 +167,11 @@ def _check_variable(
 def _loads_class(file: SourceFile, value: list[Token]) -> bool | None:
     """Diz se o valor é o carregamento de um script. None quando não dá para saber."""
     is_load = len(value) >= 4 and value[0].text in ("load", "preload") and value[1].text == "("
+    if is_load and len(value) == 6 and value[3].text == ")" and value[4].text == ".":
+        # Como em `preload("a.gd").State`: o outro arquivo diz o que é `State`.
+        reference = value[2].text.strip("\"'")
+        kind = file.project.member_kind(reference, file.path, value[5].text)
+        return {"class": True, "enum": None, "": None}.get(kind, False)
     if not is_load or value[-1].text != ")":
         return False
     if value[3] is not value[-1] or value[2].kind != "string":

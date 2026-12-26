@@ -58,9 +58,13 @@ def _check_separator(token: Token, findings: Findings) -> None:
         message = f"falta `_` no número grande `{text}`"
         solution = f"`{prefix}{_separated(plain, 4 if prefix else 3)}{suffix}`"
         findings.required(MISSING_SEPARATOR, token.line, message, solution)
-    elif not is_large and "_" in digits:
+    elif not is_large and "_" in digits and _value(prefix, plain) < 1_000_000:
         message = f"há `_` no número pequeno `{text}`"
         findings.recommended(EXTRA_SEPARATOR, token.line, message, f"`{prefix}{plain}{suffix}`")
+
+
+def _value(prefix: str, digits: str) -> int:
+    return int(digits, {"0x": 16, "0b": 2}.get(prefix.lower(), 10)) if digits else 0
 
 
 def _prefix(text: str) -> str:

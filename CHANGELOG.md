@@ -7,6 +7,15 @@ O que muda em cada versão do plugin `gabriel-mendes-skills`. O que houve antes 
 ### Corrigido
 - No Windows, um arquivo com CRLF na pasta e LF no repositório não faz mais a revisão acusar código antigo. A `line-ending` só acusa o CRLF que o git guardaria no commit.
 - Quando os limites escondem todos os resultados de um grupo de regras, a lista diz quantos ficaram de fora, em vez de "Nenhum resultado.".
+- A `parentheses` não manda mais tirar os parênteses de `~(a | b)` e de `-(3 ** b)`, o que mudaria o resultado.
+- A `property-order` e a `public-first` avisam quando a variável a mover usa outra que ficaria depois dela, e dizem onde calcular o valor.
+- A `ambiguous-type` não acusa mais `var a := JSON.new()` nem outras classes com o nome todo em maiúsculas ou com `_` no começo. A `redundant-type` passa a acusar `var a: JSON = JSON.new()`.
+- As regras de nomes aceitam letras latinas com acento, como em `_posição`.
+- A `constant-name` não acusa mais `const State = preload("res://a.gd").State` quando `State` é uma classe do outro arquivo.
+- A `extra-separator` não acusa mais um hexadecimal de 1 milhão ou mais, como `0xfb_8c0b`.
+- A `member-variable` não acusa mais a variável usada na linha do `func`, como em `func _move(value = _speed):`.
+- A `private-name` e a `virtual-name` não sugerem mais um nome que já existe na classe ou que é de um método do Godot, como `_process`.
+- As regras de nomes não sugerem mais uma palavra reservada, como `class`.
 - Um arquivo com erro que a branch não mudou vira um aviso, em vez de parar a revisão.
 
 ### Mudado

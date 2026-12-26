@@ -24,6 +24,11 @@ def is_type(token: Token) -> bool:
     return text[0].isupper() and any(char.islower() for char in text)
 
 
+def _is_class_name(token: Token) -> bool:
+    """Antes de `.new()`, um nome com inicial maiúscula é uma classe, mesmo uma sigla."""
+    return token.kind == "name" and token.text.lstrip("_")[:1].isupper()
+
+
 def type_text(tokens: list[Token]) -> str:
     return "".join(token.text for token in tokens).replace(",", ", ")
 
@@ -70,7 +75,7 @@ def written_type(value: list[Token]) -> tuple[str | None, bool, bool]:
         and value[-1].text == ")"
         and [i for i in indexes if i >= size] == [size, len(value) - 1]
     )
-    if is_whole_call and path[-1].text == "new" and owner and is_type(owner[-1]):
+    if is_whole_call and path[-1].text == "new" and owner and _is_class_name(owner[-1]):
         return "".join(token.text for token in owner), True, False
     if is_whole_call and is_type(path[-1]):
         return "".join(token.text for token in path), True, False

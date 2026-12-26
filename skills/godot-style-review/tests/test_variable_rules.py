@@ -25,6 +25,8 @@ class VariablesTest(RuleTestCase):
         self.assert_found(rule, "var a = 0\n\n\n" + in_function("if b:", "\ta = 1"), (1, REVIEW))
         constant = "var a = 5\n\n\n" + in_function("print(a)")
         self.assert_found(rule, constant, (1, REQUIRED))
+        # Uma variável local ainda não existe na linha do `func`.
+        self.assert_found(rule, "var a = 5\n\n\nfunc _f(b = a):\n\tprint(b)\n")
         for unclear in (
             constant + '\n\nfunc _g():\n\tset("a", 1)\n',
             constant.replace("5", "[]"),
@@ -49,6 +51,11 @@ class VariablesTest(RuleTestCase):
     def test_types(self):
         self.assert_found("ambiguous-type", "var a := 0\n", (1, REQUIRED))
         self.assert_found("redundant-type", "var a: Foo = Foo.new()\n", (1, REQUIRED))
+        for name in ("JSON", "_Inner"):
+            self.assert_found("ambiguous-type", f"var a := {name}.new()\n")
+            repeated = f"var a: {name} = {name}.new()\n"
+            self.assert_found("redundant-type", repeated, (1, REQUIRED))
+        self.assert_found("ambiguous-type", "var a := script.new()\n", (1, REQUIRED))
         # O guia só fala de variáveis nesta regra.
         self.assert_found("ambiguous-type", "const A := 0\n")
         self.assert_found("ambiguous-type", "func _a(b := 0):\n\tfoo()\n")

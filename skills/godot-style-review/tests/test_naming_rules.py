@@ -14,6 +14,9 @@ class NamesTest(RuleTestCase):
         self.assert_found("variable-name", "var Speed\n", (1, REQUIRED))
         self.assert_found("constant-name", "const speed = 1\n", (1, REQUIRED))
         self.assert_found("constant-name", 'const Weapon = preload("res://weapon.gd")\n')
+        self.assert_found("variable-name", "var _posição\n")
+        self.assert_found("class-name", "class_name Poção\n")
+        self.assert_found("constant-name", "const ÁREA = 1\n")
         for name in ("open", "player_left", "speed", "led", "red"):
             self.assert_found("signal-tense", f"signal {name}\n", (1, REVIEW))
         for name in ("opened", "_state_changed", "level_won", "a_freed", "itemBroken"):
@@ -26,6 +29,17 @@ class NamesTest(RuleTestCase):
         self.assert_found("class-acronym", "class_name PLAYER\n", (1, REVIEW))
         self.assert_found("file-class-name", "class_name Foo\n", (1, REQUIRED))
         self.assert_found("file-class-name", "class_name Foo\n", path="foo.gd")
+
+    def test_class_inside_another_file(self):
+        others = {"b.gd": "class State:\n\tvar a\n\n\nenum Kind { A }\nconst MAX = 1\n"}
+        load = 'const {} = preload("res://b.gd").{}\n'
+        for name in ("State", "Kind", "MAX"):
+            for rule in ("class-name", "constant-name"):
+                self.assert_found(rule, load.format(name, name), others=others)
+        upper = load.format("MY_STATE", "State")
+        self.assert_found("class-name", upper, (1, REQUIRED), others=others)
+        pascal = load.format("Max", "MAX")
+        self.assert_found("constant-name", pascal, (1, REQUIRED), others=others)
 
     def test_node_names(self):
         code = in_function('a.name = "my_node"', 'a.set_name("other")', 'a.name = "Good"')

@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 
 from findings import Findings, Rule
-from rules.utils.name_format import to_snake_case
+from rules.utils.name_format import LOWER, to_snake_case
 from rules.utils.source_file import SourceFile
 
 SECTION = "File names"
@@ -16,7 +16,7 @@ FILE_NAME = Rule("file-name", SECTION, "Use snake_case for file names.")
 # arquivo com o nome da classe
 FILE_CLASS_NAME = Rule("file-class-name", SECTION, "Use snake_case for file names.")
 
-FILE_NAME_RE = re.compile(r"[a-z0-9_]+")
+FILE_NAME_RE = re.compile(rf"[{LOWER}0-9_]+")
 
 
 def check(file: SourceFile, findings: Findings) -> None:

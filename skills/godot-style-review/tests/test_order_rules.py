@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from support import RuleTestCase, functions
+from support import RuleTestCase, check, functions
 
 from findings import RECOMMENDED, REQUIRED, REVIEW
 
@@ -47,6 +47,22 @@ class OrderTest(RuleTestCase):
         self.assert_found("public-first", private_first, (2, RECOMMENDED))
         self.assert_found("public-first", "@onready var a = 1\n@onready var _b = 2\n")
         self.assert_found("public-first", functions("+_a", "+b"), (5, RECOMMENDED))
+
+    def test_order_of_variables_that_depend_on_others(self):
+        """Só mover a variável mudaria o valor dela."""
+        method = "\n\nfunc _c():\n\treturn _a\n"
+        for code, rule, place in (
+            ("var _a = 1\nvar b = _a * 2\n", "property-order", "_init"),
+            ("var _a = 1\nvar b = _c()\n" + method, "property-order", "_init"),
+            ("@onready var _a = $A\n@onready var b = _a.name\n", "public-first", "_ready"),
+            ("var _a = 1\nvar b = 2\n", "property-order", ""),
+            ("var _a = 1\nvar b = Foo._a\n", "property-order", ""),
+        ):
+            with self.subTest(code=code):
+                found = [f.solution for f in check(code) if f.rule.id == rule]
+                self.assertEqual(1, len(found))
+                end = f"declare `b` sem valor e calcule-o no começo do `{place}`"
+                self.assertEqual(bool(place), end in found[0], found[0])
 
     def test_methods_of_specific_engine_classes(self):
         after = functions("run", "_pressed")

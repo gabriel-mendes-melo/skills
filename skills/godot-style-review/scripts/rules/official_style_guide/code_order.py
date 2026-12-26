@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from findings import Findings, Place, Rule
-from parser import Declaration
+from parser import Declaration, Token, read_variable
 from rules.utils.engine_methods import is_engine_method
 from rules.utils.source_file import ClassScope, SourceFile
 
@@ -78,6 +79,52 @@ def _group_of(member: Declaration, scope: ClassScope) -> str:
     return member.kind
 
 
+def _jumped_dependency(
+    member: Declaration, members: list[Declaration], passed: Callable[[Declaration], bool]
+) -> str:
+    """A variável que o valor do membro usa e que ficaria depois dele se ele subisse.
+
+    Segue também os métodos da classe que o valor chama. `passed` diz quem ele ultrapassa.
+    """
+    if member.kind != "var" or member.is_static:
+        return ""
+    tokens = member.statement.tokens
+    pending = _own_names(read_variable(tokens, member.keyword_index + 1, len(tokens)).value)
+    by_name = {m.name_text: m for m in members if m.name and m.kind in ("var", "func")}
+    seen: set[str] = set()
+    while pending:
+        name = pending.pop(0)
+        other = by_name.get(name)
+        if other is None or other is member or name in seen:
+            continue
+        seen.add(name)
+        if other.kind == "func":
+            for statement in other.statement.walk():
+                pending += _own_names(statement.tokens)
+        elif not other.is_static and other.is_onready == member.is_onready:
+            if other.line < member.line and passed(other):
+                return name
+    return ""
+
+
+def _own_names(tokens: list[Token]) -> list[str]:
+    """Os nomes que podem ser da própria classe: sem nada antes ou depois de `self.`."""
+    names = []
+    for i, token in enumerate(tokens):
+        is_other = i > 0 and tokens[i - 1].text == "." and (i < 2 or tokens[i - 2].text != "self")
+        if token.kind == "name" and not is_other:
+            names.append(token.text)
+    return names
+
+
+def _moved_with_dependency(member: Declaration, dependency: str) -> str:
+    name, method = member.name_text, "_ready" if member.is_onready else "_init"
+    return (
+        f"; como o valor de `{name}` usa `{dependency}`, que ficaria depois, "
+        f"declare `{name}` sem valor e calcule-o no começo do `{method}`"
+    )
+
+
 def _check_public_first(scope: ClassScope, findings: Findings) -> None:
     """Públicos antes de privados nos grupos que a ordem principal trata como um só."""
     first_private: dict[str, str] = {}
@@ -99,6 +146,10 @@ def _check_public_first(scope: ClassScope, findings: Findings) -> None:
             private = first_private[group]
             message = f"`{name}` é público e vem depois de `{private}`, que é privado"
             solution = f"mova `{name}` para antes de `{private}`"
+            if used := _jumped_dependency(
+                member, scope.members, lambda m: m.name_text.startswith("_")
+            ):
+                solution += _moved_with_dependency(member, used)
             findings.recommended(PUBLIC_FIRST, member.line, message, solution)
 
 
@@ -261,7 +312,12 @@ class _OrderChecker:
             if label == f"`{name}`":  # o grupo só tem este método
                 place = f"para antes de {latest.label}"
             message = f"`{name}` vem depois de `{latest.name}`"
-            self.findings.required(rule, member.line, message, f"mova `{name}` {place}")
+            solution = f"mova `{name}` {place}"
+            if used := _jumped_dependency(
+                member, self.members, lambda m: GROUPS[_group_of(m, self.scope)][0] > rank
+            ):
+                solution += _moved_with_dependency(member, used)
+            self.findings.required(rule, member.line, message, solution)
         elif member.kind != "func" and self.first_method:
             self._require_before_methods(member, name)
         else:
