@@ -117,11 +117,10 @@ def _own_names(tokens: list[Token]) -> list[str]:
     return names
 
 
-def _moving_only_the_declaration(name: str, place: str, dependency: str) -> str:
-    """A solução para a variável cujo valor usa `dependency`, que ficaria depois dela."""
+def _dependency_warning(name: str, dependency: str) -> str:
+    """O cuidado ao mover a variável cujo valor usa `dependency`, que ficaria depois dela."""
     return (
-        f"mova só a declaração de `{name}` {place}, "
-        f"e atribua o valor depois que `{dependency}` tiver o dela"
+        f", mas cuidado, porque `{name}` seria calculada antes de `{dependency}` receber o valor"
     )
 
 
@@ -150,7 +149,7 @@ def _check_public_first(scope: ClassScope, findings: Findings) -> None:
                 member, scope.members, lambda m: m.name_text.startswith("_")
             ):
                 message += f", e depende do valor de `{used}`"
-                solution = _moving_only_the_declaration(name, f"para antes de `{private}`", used)
+                solution += _dependency_warning(name, used)
             findings.recommended(PUBLIC_FIRST, member.line, message, solution)
 
 
@@ -319,7 +318,7 @@ class _OrderChecker:
             ):
                 owner = "dela" if used == latest.name else f"de `{used}`"
                 message += f" e depende do valor {owner}"
-                solution = _moving_only_the_declaration(name, place, used)
+                solution += _dependency_warning(name, used)
             self.findings.required(rule, member.line, message, solution)
         elif member.kind != "func" and self.first_method:
             self._require_before_methods(member, name)

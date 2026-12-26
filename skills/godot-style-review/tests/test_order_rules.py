@@ -52,10 +52,10 @@ class OrderTest(RuleTestCase):
         """Se a variável só fosse movida, o valor dela mudaria."""
         method = "\n\nfunc _c():\n\treturn _a\n"
         to_public = "`b` para a parte de variáveis públicas, antes de variáveis privadas"
-        after_a = ", e atribua o valor depois que `_a` tiver o dela"
+        careful = ", mas cuidado, porque `b` seria calculada antes de `_a` receber o valor"
         depends = (
             "`b` vem depois de `_a` e depende do valor dela",
-            f"mova só a declaração de {to_public}{after_a}",
+            f"mova {to_public}{careful}",
         )
         only_order = ("`b` vem depois de `_a`", f"mova {to_public}")
         for code, rule, expected in (
@@ -71,7 +71,7 @@ class OrderTest(RuleTestCase):
                 "public-first",
                 (
                     "`b` é público e vem depois de `_a`, que é privado, e depende do valor de `_a`",
-                    f"mova só a declaração de `b` para antes de `_a`{after_a}",
+                    f"mova `b` para antes de `_a`{careful}",
                 ),
             ),
             ("var _a = 1\nvar b = 2\n", "property-order", only_order),
