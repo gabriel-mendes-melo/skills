@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from findings import CheckError, Finding, Result
@@ -12,14 +13,24 @@ from rule_index import CUSTOM_RULES, OFFICIAL_STYLE_GUIDE
 from rules.utils.name_usage import Usage
 from rules.utils.source_file import SourceFile
 
+# Os arquivos que a branch não mudou e o script não consegue ler: caminho -> aviso.
+Unreadable = dict[str, str]
+
+
+def _unreadable_warning(error: CheckError) -> str:
+    return f"{error.problem}; a branch não o mudou, e a revisão continuou sem conferi-lo"
+
+
 # --- Confere as regras do guia nas mudanças da branch ---
 
 GODOT_FILE_SUFFIXES = {".gd", ".tscn", ".tres", ".gdshader"}
 
 
-def check_official_style_guide(repository: Repository, commit: str) -> list[Result]:
-    """Os resultados das mudanças feitas depois de `commit`."""
-    return _ProjectChecker(repository, commit).check()
+def check_official_style_guide(
+    repository: Repository, commit: str, unreadable: Unreadable
+) -> list[Result]:
+    """Os resultados das mudanças feitas depois de `commit`. Preenche o `unreadable`."""
+    return _ProjectChecker(repository, commit, unreadable).check()
 
 
 def check_script(path: str, script: Script, project: Project) -> list[Finding]:
@@ -28,10 +39,11 @@ def check_script(path: str, script: Script, project: Project) -> list[Finding]:
 
 
 class _ProjectChecker:
-    def __init__(self, repository: Repository, commit: str):
+    def __init__(self, repository: Repository, commit: str, unreadable: Unreadable):
         self.root = repository.root
         self.repository = repository
         self.commit = commit
+        self.unreadable = unreadable
         self.changes = [
             change for change in repository.changes(commit) if not change.path.startswith(ADDONS)
         ]
@@ -55,7 +67,7 @@ class _ProjectChecker:
         # Os addons só servem para saber o que uma classe do projeto herda deles.
         texts = {path: read_text(self.root, path) for path in paths if is_code(path)}
         words = {
-            path: names_in(path, text)
+            path: self._names_in(path, text)
             for path, text in texts.items()
             if not path.startswith(ADDONS)
         }
@@ -75,6 +87,16 @@ class _ProjectChecker:
                 except CheckError:
                     old_words[change.old_path] = set()
         self.old_project = Project(old_words, uids, old_texts)
+
+    def _names_in(self, path: str, text: str) -> set[str]:
+        """Os nomes de um arquivo. Um erro só para a revisão se a branch mudou o arquivo."""
+        try:
+            return names_in(path, text)
+        except CheckError as error:
+            if any(change.path == path for change in self.changes):
+                raise
+            self.unreadable[path] = _unreadable_warning(error)
+            return set(re.findall(r"\w+", text))
 
     def _check_file_name(self, change: Change) -> list[Finding]:
         is_renamed = not change.old_path or Path(change.old_path).name != Path(change.path).name
@@ -108,8 +130,10 @@ class _ProjectChecker:
 # --- Confere as regras personalizadas nas mudanças da branch ---
 
 
-def check_custom_rules(repository: Repository, commit: str) -> list[Result]:
-    """Os resultados das mudanças feitas depois de `commit`."""
+def check_custom_rules(
+    repository: Repository, commit: str, unreadable: Unreadable
+) -> list[Result]:
+    """Os resultados das mudanças feitas depois de `commit`. Preenche o `unreadable`."""
     root = repository.root
     changes = {change.path: change for change in repository.changes(commit)}
     paths = repository.files()
@@ -125,7 +149,14 @@ def check_custom_rules(repository: Repository, commit: str) -> list[Result]:
             old_texts[path] = texts[path] if is_same else repository.old_text(commit, path)
 
     uids = script_uids(root, paths)
-    found = check_texts(texts, uids)
+    usage = Usage(texts, uids)
+    for path in usage.unreadable:
+        if not path.startswith(ADDONS):
+            try:
+                read_script(path, texts[path])
+            except CheckError as error:
+                unreadable[path] = _unreadable_warning(error)
+    found = CUSTOM_RULES.check_project(usage)
     old_found = check_texts(old_texts, uids)
     results = []
     for path in sorted(found):

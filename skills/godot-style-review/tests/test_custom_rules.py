@@ -179,7 +179,7 @@ class BranchTest(GitTestCase):
 
     def check(self) -> list[tuple[str, int, str]]:
         repository = Repository(self.root)
-        results = check_custom_rules(repository, repository.starting_point("HEAD"))
+        results = check_custom_rules(repository, repository.starting_point("HEAD"), {})
         return [(path, finding.line, finding.message) for path, finding in results]
 
     def test_ignores_code_from_before_the_branch(self):

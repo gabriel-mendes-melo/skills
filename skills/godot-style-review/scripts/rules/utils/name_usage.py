@@ -94,6 +94,7 @@ class Usage:
         self.classes: list[ProjectClass] = []
         self.uses: dict[str, list[Use]] = {}
         self.loose_words: set[str] = set()  # nomes de arquivos que o script não sabe ler
+        self.unreadable: list[str] = []  # os arquivos .gd com erro
         self.types: dict[str, dict[str, set[str]]] = {}  # caminho -> variável -> tipos
         self.locals: dict[str, list[Token]] = {}  # caminho -> variáveis locais nunca lidas
         self._by_body: dict[int, ProjectClass] = {}
@@ -106,6 +107,8 @@ class Usage:
                 self._read_class(ProjectClass(path, "", script.root, script.root, None))
             else:
                 self.loose_words.update(re.findall(r"\w+", text))
+                if path.endswith(".gd"):
+                    self.unreadable.append(path)
         for scope in self.classes:
             parent = self.project.parent(scope.path, scope.header)
             scope.parent = self._by_body.get(id(parent[1])) if parent else None

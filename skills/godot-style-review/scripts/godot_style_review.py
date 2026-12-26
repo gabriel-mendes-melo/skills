@@ -31,6 +31,8 @@ Resultados:
     recomendado  não segue uma sugestão do guia
     a revisar    a regra não se resolve só pelos símbolos do código
 
+Um erro num arquivo que a branch mudou para a conferência. Num outro, só vira um aviso no começo.
+
 Todo resultado traz uma solução: o código pronto, quando só há uma resposta certa, ou o que
 fazer. Todo `a revisar` traz uma pergunta de sim ou não: "sim" quer dizer que o código segue a
 regra, e "não", que ele tem o problema da linha `se não` e precisa da solução.
@@ -82,7 +84,7 @@ sys.dont_write_bytecode = True
 from config import BASE, FILE_NAME, Config, config_lock, read_config, write_config
 from findings import REQUIRED, CheckError, Result
 from git import Repository
-from linter import check_custom_rules, check_official_style_guide
+from linter import Unreadable, check_custom_rules, check_official_style_guide
 from project import find_project_root
 from report import Report, markdown_link, version_warning
 from rule_index import CUSTOM_RULES, OFFICIAL_STYLE_GUIDE
@@ -189,7 +191,9 @@ def review_branch(root: Path, config: Config, header: str, only_reviews: bool) -
     if OFFICIAL_STYLE_GUIDE in config.rule_lists():
         header += version_warning(root)
     print(header, end="", flush=True)
-    results = check_branch(Repository(root), config)
+    results, warnings = check_branch(Repository(root), config)
+    print(warnings, end="")
+    header += warnings
     report = Report(root, results, config)
     if only_reviews and not report.has_reviews():
         print(f"{report.full()}\n{final_list_line(save_final_list(header + report.full()))}")
@@ -218,14 +222,16 @@ def final_list_line(path: Path) -> str:
     return f"lista final: {markdown_link(path.name, path.as_posix())}"
 
 
-def check_branch(repository: Repository, config: Config) -> list[Result]:
+def check_branch(repository: Repository, config: Config) -> tuple[list[Result], str]:
+    """Os resultados e os avisos sobre os arquivos que o script não conseguiu ler."""
     commit = find_starting_point(repository, config)
-    results = []
+    results: list[Result] = []
+    unreadable: Unreadable = {}
     if OFFICIAL_STYLE_GUIDE in config.rule_lists():
-        results += check_official_style_guide(repository, commit)
+        results += check_official_style_guide(repository, commit, unreadable)
     if CUSTOM_RULES in config.rule_lists():
-        results += check_custom_rules(repository, commit)
-    return results
+        results += check_custom_rules(repository, commit, unreadable)
+    return results, "".join(f"aviso: {warning}\n\n" for warning in unreadable.values())
 
 
 def find_starting_point(repository: Repository, config: Config) -> str:

@@ -559,6 +559,28 @@ class BranchTest(GitTestCase):
             "erro: não consegui ler new.gd, linha 1: `(` sem fechamento; feche-o\n", result.stderr
         )
 
+    def test_unreadable_code_outside_the_branch_is_a_warning(self):
+        self.write("old.gd", 'extends Node\n\nvar used = "a\n')
+        self.commit()
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.write("new.gd", "extends Node\n\nvar used = 1.\n")
+        warning = "aviso: não consegui ler old.gd, linha 3: "
+        for groups in (
+            ("custom-rules=off",),
+            ("custom-rules=on",),
+            ("official-style-guide=off",),
+        ):
+            with self.subTest(groups=groups):
+                self.configure(*groups)
+                result = self.run_script()
+                self.assertEqual("", result.stderr)
+                self.assertEqual(1, result.stdout.count(warning), result.stdout)
+                # Os nomes do arquivo com erro ainda contam como usos.
+                self.assertNotIn("nunca é lida", result.stdout)
+                self.assertNotIn("nenhum outro arquivo usa", result.stdout)
+                reviews = self.run_script(arguments=("--reviews",)).stdout
+                self.assertEqual(result.stdout, self.saved_list(reviews).read_text("utf-8"))
+
     def test_reports_unexpected_failure(self):
         result = self.run_script(before="checker.Report = None")
         self.assertEqual(2, result.returncode, result.stdout + result.stderr)
