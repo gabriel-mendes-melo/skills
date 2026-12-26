@@ -10,6 +10,7 @@ from rules.utils.value_types import literal_type, type_text, written_type
 SECTION = "Inferred types"
 
 # tipo declarado quando não aparece no valor
+# Vale também para `true` e `"x"`: o guia só prefere `:=` quando o tipo está escrito na linha.
 AMBIGUOUS_TYPE = Rule(
     "ambiguous-type", SECTION, "otherwise prefer writing the type explicitly"
 )

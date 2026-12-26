@@ -14,6 +14,7 @@ from parser import (
 from rules.utils.source_file import SourceFile
 
 # sem parênteses desnecessários
+# `(a > 1) and (b > 2)` também é acusado: o guia escreve esse caso sem parênteses.
 PARENTHESES = Rule(
     "parentheses",
     "Avoid unnecessary parentheses",
