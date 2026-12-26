@@ -39,7 +39,7 @@ Para só gravar, sem revisar, use `--config-only`. Sem nenhum `nome=valor`, ele 
 | --- | --- | --- |
 | `official-style-guide` | `on` ou `off`: conferir o guia oficial | `on` |
 | `custom-rules` | `on` ou `off`: conferir as regras que não estão no guia | `off` |
-| o nome de uma regra, como `quotes` | `on` ou `off`: conferir a regra, se o grupo dela estiver ligado | `on` |
+| o nome de uma regra, como `quotes` | `on` ou `off`: conferir a regra, se o grupo dela estiver ligado | `on`, menos na `private-name` |
 | `max-problems` | máximo de problemas mostrados | `100` |
 | `max-questions` | máximo de perguntas que a IA responde | `100` |
 | `base` | a branch de comparação. Com `base=`, volta ao padrão | a branch padrão do remoto |

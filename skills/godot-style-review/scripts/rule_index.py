@@ -108,7 +108,8 @@ OFFICIAL_STYLE_GUIDE = RuleList(
     Entry(True, blank_lines.LOGICAL_SECTIONS, script=blank_lines.check),
     Entry(True, member_variables.MEMBER_VARIABLE, script=member_variables.check),
     Entry(True, underscore_prefix.VIRTUAL_NAME, script=underscore_prefix.check),
-    Entry(True, underscore_prefix.PRIVATE_NAME, script=underscore_prefix.check),
+    # Acusa todo nome público que ainda não tem uso em outro arquivo.
+    Entry(False, underscore_prefix.PRIVATE_NAME, script=underscore_prefix.check),
     Entry(True, inner_classes.INNER_CLASS_LINE, script=inner_classes.check),
     Entry(True, local_variables.LOCAL_VARIABLE, script=local_variables.check),
 )

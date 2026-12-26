@@ -421,6 +421,20 @@ class BranchTest(GitTestCase):
         reviews = self.run_script(arguments=("--reviews",)).stdout
         self.assertEqual(output, self.saved_list(reviews).read_text(encoding="utf-8"))
 
+    def test_default_rules(self):
+        """Sem ligar todas, como os outros testes fazem."""
+        self.write("a.gd", "extends Node\n\nvar speed: int\n")
+        script = str(SCRIPTS_PATH / "godot_style_review.py")
+        command = [sys.executable, "-B", script]
+        for arguments, is_found in (((), False), (("--config", "private-name=on"), True)):
+            result = subprocess.run(
+                [*command, *arguments], cwd=self.root, capture_output=True, encoding="utf-8"
+            )
+            self.assertEqual("", result.stderr)
+            self.assertEqual(is_found, ": private-name]" in result.stdout, result.stdout)
+            is_disabled = "regras desligadas: private-name\n" in result.stdout
+            self.assertEqual(is_found, not is_disabled, result.stdout)
+
     def test_shows_the_titles_without_results(self):
         self.write("a.gd", "extends Node\n")
         self.assertEqual(
