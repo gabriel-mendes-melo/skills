@@ -206,6 +206,20 @@ class BranchTest(GitTestCase):
                 final = Path(unquote(re.search(r"^lista final: .*\((.+)\)$", answered, re.M)[1]))
                 self.assertEqual(count, final.read_text("utf-8").count(": omitted-zero]"))
 
+    def test_config_of_the_summary(self):
+        self.write("a.gd", "extends Node\n\n" + "var _a = 1.\n" * 3)
+        summary = "São 3 itens. "
+        for limit, is_summary in ((2, True), (3, False)):
+            with self.subTest(limit=limit):
+                self.configure(f"max-in-chat={limit}")
+                output = self.run_script(arguments=("--reviews",)).stdout
+                self.assertEqual(is_summary, output.startswith(summary), output)
+                self.assertEqual(is_summary, "use `--config max-in-chat=3`" in output)
+                # Sem o --reviews, a saída é sempre a lista inteira.
+                self.assertIn("a.gd:3", self.run_script().stdout)
+        output = self.run_script(arguments=("--config", "max-in-chat=500")).stdout
+        self.assertNotIn("aviso:", output)
+
     def test_answers_match_the_questions_when_the_code_changes(self):
         self.write("a.gd", "extends Node\n\nsignal level_start\nsignal door_open\n")
         _, path = self.start_review()
@@ -486,7 +500,7 @@ class BranchTest(GitTestCase):
         self.write("a.gd", "extends Node\n\nsignal b\n")
         default = (
             "- official-style-guide: on\n- custom-rules: off\n- max-problems: 100\n"
-            "- max-questions: 100\n- base: a branch padrão do remoto\n- regras desligadas: "
+            "- max-questions: 100\n- max-in-chat: 30\n- base: a branch padrão do remoto\n- regras desligadas: "
         )
         self.assertEqual(default + "nenhuma\n", self.configure())
         self.assertFalse((self.root / FILE_NAME).exists())

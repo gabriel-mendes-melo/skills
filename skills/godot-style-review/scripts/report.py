@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from urllib.parse import quote
 
-from config import LIMITS, MAX_PROBLEMS, MAX_QUESTIONS, Config
+from config import MAX_IN_CHAT, MAX_PROBLEMS, MAX_QUESTIONS, Config
 from findings import (
     RECOMMENDED,
     REQUIRED,
@@ -26,10 +26,6 @@ from rule_index import CUSTOM_RULES, OFFICIAL_STYLE_GUIDE
 # Um item com mais linhas que isto só diz onde ler, em vez de mostrar o código.
 MAX_EXCERPT_LINES = 120
 MAX_EXCERPT_WIDTH = 200
-
-# Uma lista final com mais itens que isto só aparece inteira no arquivo dela. Na conversa, o agente
-# teria que copiar tudo.
-MAX_SHOWN_RESULTS = 30
 
 ANSWERS = ("sim", "não", "dúvida")
 LEVELS = (REQUIRED, RECOMMENDED, REVIEW)
@@ -77,11 +73,12 @@ class Report:
 
     def full_or_summary(self) -> str:
         """Todos os resultados ou, se forem muitos, só quantos há de cada regra."""
-        if len(self.results) <= MAX_SHOWN_RESULTS:
+        count = len(self.results)
+        if count <= self.config.limit(MAX_IN_CHAT):
             return self.full()
         text = (
-            f"São {len(self.results)} itens. A lista inteira está no arquivo da linha "
-            "`lista final:`. Este é o resumo:\n\n"
+            f"São {count} itens. A lista inteira está no arquivo da linha `lista final:`. Para "
+            f"vê-la aqui, use `--config {MAX_IN_CHAT}={count}`. Este é o resumo:\n\n"
         )
         for rule_list in self.rule_lists:
             results = [x for x in self.results if x[1].rule in rule_list.rules]
@@ -90,7 +87,7 @@ class Report:
                 for _, finding in results
             )
             ordered = sorted(counts.items(), key=lambda x: (LEVELS.index(x[0][0]), -x[1]))
-            lines = [f"- {count} {level}: {rule}\n" for (level, rule), count in ordered]
+            lines = [f"- {n} {level}: {rule}\n" for (level, rule), n in ordered]
             listing = "".join(lines) + "\n" if lines else self._no_results(rule_list)
             text += f"## {TITLES[rule_list]}\n\n{listing}"
         return text + self._ending()
@@ -220,7 +217,7 @@ class Report:
                     f"\naviso: o resultado não cobre o PR inteiro, porque há mais {hidden} {what}; "
                     f"para ver todos, use `--config {name}={total}`\n"
                 )
-        for name in LIMITS:
+        for name in (MAX_PROBLEMS, MAX_QUESTIONS):
             default = self.config.defaults[name]
             if self.config.limit(name) > int(default):
                 text += f"\naviso: com o {name} acima de {default}, a revisão pode ter mais erros\n"

@@ -22,6 +22,7 @@ de novo. O --config e o --config-only aceitam vários nome=valor:
     custom-rules=on           um grupo, custom-rules ou official-style-guide: on ou off
     max-problems=50           máximo de `obrigatório` e `recomendado`, juntos
     max-questions=50          máximo de `a revisar`
+    max-in-chat=50            máximo de itens da lista final na saída; com mais, só um resumo
     base=develop              branch de comparação; sem nada depois do `=`, a padrão do remoto
 
 Cada grupo ligado tem a sua lista, com um título. O `--reviews` não tem títulos.
@@ -56,8 +57,8 @@ diz quantos ficaram de fora pelos limites, e outra linha, quais regras estão de
 `a revisar` que virou `obrigatório` pela resposta não conta para o `max-problems`.
 
 O `--answers` não confere nada de novo: o código e a configuração que valem são os do `--reviews`.
-Nele, "sim" tira o item da lista, "não" o troca por `obrigatório` e "dúvida" o mantém. Com mais de
-30 itens, a saída só traz quantos há de cada regra. A lista final inteira fica num arquivo da pasta
+Nele, "sim" tira o item da lista, "não" o troca por `obrigatório` e "dúvida" o mantém. Com mais
+itens que o `max-in-chat`, a saída só traz quantos há de cada regra. A lista final inteira fica num arquivo da pasta
 temporária do sistema, o da linha `lista final:`.
 
 Cada execução tem os seus arquivos, com um id próprio, e várias podem rodar ao mesmo tempo no mesmo

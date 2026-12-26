@@ -42,6 +42,7 @@ Para só gravar, sem revisar, use `--config-only`. Sem nenhum `nome=valor`, ele 
 | o nome de uma regra, como `quotes` | `on` ou `off`: conferir a regra, se o grupo dela estiver ligado | `on` |
 | `max-problems` | máximo de problemas mostrados | `100` |
 | `max-questions` | máximo de perguntas que a IA responde | `100` |
+| `max-in-chat` | máximo de itens da lista final na conversa. Com mais, aparece um resumo, e a lista inteira fica num arquivo | `30` |
 | `base` | a branch de comparação. Com `base=`, volta ao padrão | a branch padrão do remoto |
 
 - **Vale até mudar de novo:** uma regra desligada só volta com `on`.

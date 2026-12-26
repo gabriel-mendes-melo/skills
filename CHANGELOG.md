@@ -10,7 +10,7 @@ O que muda em cada versão do plugin `gabriel-mendes-skills`. O que houve antes 
 - Um arquivo com erro que a branch não mudou vira um aviso, em vez de parar a revisão.
 
 ### Mudado
-- Uma lista final com mais de 30 itens aparece resumida na conversa. A lista inteira fica no arquivo.
+- Uma lista final com mais de 30 itens aparece resumida na conversa. A lista inteira fica no arquivo. O limite muda com `--config max-in-chat=<número>`.
 - A skill também aceita o Python disponível como `python3`.
 
 ### Interno
