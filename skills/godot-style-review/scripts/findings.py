@@ -61,8 +61,6 @@ class Finding:
     problem: str = ""
     # O código que basta para responder a um `a revisar`. Vazio quando a pergunta já traz tudo.
     places: tuple[Place, ...] = ()
-    # O nível de um `a revisar` quando a resposta é "não".
-    level_if_no: str = REQUIRED
 
 
 # Um resultado e o caminho do arquivo dele.
@@ -105,12 +103,9 @@ class Findings:
         solution: str,
         span: tuple[int, int] | None = None,
         places: tuple[Place, ...] = (),
-        level_if_no: str = REQUIRED,
     ) -> None:
         """Adiciona um `a revisar`. "Sim" para a pergunta quer dizer que o código segue a regra."""
-        finding = Finding(line, REVIEW, question, rule, solution, span, problem, places)
-        finding.level_if_no = level_if_no
-        self._add(finding)
+        self._add(Finding(line, REVIEW, question, rule, solution, span, problem, places))
 
     def lines_with(self, rules: tuple[Rule, ...]) -> set[int]:
         """As linhas que já têm resultado de alguma destas regras."""

@@ -183,14 +183,6 @@ class BranchTest(GitTestCase):
         self.assertIn("\n2 obrigatório, 0 recomendado, 1 a revisar\n", final)
         self.assertEqual(["1", "2", "3"], re.findall(r"^(\d+)\. ", final, re.M))
 
-    def test_no_to_a_suggestion_is_only_recommended(self):
-        self.write("a.gd", "extends Node\n\nvar _a := Input.get_axis(1, 2)\n")
-        output, path = self.start_review()
-        self.assertIn(": unclear-type]", output)
-        final = self.final_list(path, "1=não")
-        self.assertIn("   - recomendado: `_a` usa `:=`", final)
-        self.assertIn("\n0 obrigatório, 1 recomendado, 0 a revisar\n", final)
-
     def test_summarizes_a_long_final_list(self):
         for count, is_long in ((29, False), (30, True)):
             with self.subTest(count=count):

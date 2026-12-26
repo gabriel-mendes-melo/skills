@@ -53,12 +53,12 @@ Exemplo da saída, em markdown:
 
 Cada lista traz primeiro os `obrigatório`, depois os `recomendado` e os `a revisar`. Um aviso no fim
 diz quantos ficaram de fora pelos limites, e outra linha, quais regras estão desligadas. Um
-`a revisar` que mudou de nível pela resposta não conta para o `max-problems`.
+`a revisar` que virou `obrigatório` pela resposta não conta para o `max-problems`.
 
 O `--answers` não confere nada de novo: o código e a configuração que valem são os do `--reviews`.
-Nele, "sim" tira o item da lista, "não" o troca por `obrigatório` ou, se a regra for só uma
-sugestão, por `recomendado`, e "dúvida" o mantém. Com mais
-de 30 itens, a saída só traz quantos há de cada regra. A lista final inteira também fica num arquivo da pasta temporária do sistema, o da linha `lista final:`.
+Nele, "sim" tira o item da lista, "não" o troca por `obrigatório` e "dúvida" o mantém. Com mais de
+30 itens, a saída só traz quantos há de cada regra. A lista final inteira fica num arquivo da pasta
+temporária do sistema, o da linha `lista final:`.
 
 Cada execução tem os seus arquivos, com um id próprio, e várias podem rodar ao mesmo tempo no mesmo
 projeto. O `--answers` apaga o arquivo da revisão, e o `--reviews`, o que sobrou há mais de 1 dia.
