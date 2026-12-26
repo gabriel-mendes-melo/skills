@@ -160,6 +160,15 @@ class BranchTest(GitTestCase):
         self.assertIn("`obrigatório` ou `recomendado`; para ver todos", output)
         self.assertIn("use `--config max-problems=3`\n", output)
 
+    def test_says_when_the_limits_hide_a_whole_list(self):
+        self.write("a.gd", "extends Node\n\nvar _a = 1.\nvar _b = 1.\n")
+        self.configure("custom-rules=on", "max-problems=1")
+        output = self.run_script().stdout
+        title = "## Regras personalizadas\n\n"
+        self.assertIn(f"{title}Nenhum resultado mostrado: 2 de fora pelos limites.\n", output)
+        self.write("a.gd", "extends Node\n")
+        self.assertIn(f"{title}Nenhum resultado.\n", self.run_script().stdout)
+
     def test_builds_the_final_list_from_the_answers(self):
         self.write("a.gd", "extends Node\n\nsignal b\nsignal c\nsignal d\n")
         self.write("e.gd", "extends Node\n\nvar _a := 0\n")

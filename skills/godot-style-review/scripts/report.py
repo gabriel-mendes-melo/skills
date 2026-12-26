@@ -17,6 +17,7 @@ from findings import (
     Finding,
     Place,
     Result,
+    RuleList,
 )
 from project import godot_version, read_text
 from rule_index import CUSTOM_RULES, OFFICIAL_STYLE_GUIDE
@@ -47,8 +48,8 @@ class Report:
         reviews = [result for result in unique if result[1].level == REVIEW]
         problems = _by_level([result for result in unique if result[1].level != REVIEW])
         self.results = problems[:max_problems] + reviews[:max_questions]
-        self.hidden_problems = len(problems[max_problems:])
-        self.hidden_questions = len(reviews[max_questions:])
+        self.hidden_problems = problems[max_problems:]
+        self.hidden_questions = reviews[max_questions:]
 
     def reviews(self) -> str:
         """Só os `a revisar`, depois das seções do guia de que eles precisam."""
@@ -91,10 +92,18 @@ class Report:
         start = 1
         for rule_list in self.rule_lists:
             results = [x for x in self.results if x[1].rule in rule_list.rules]
-            listing = self._listing(results, start) or "Nenhum resultado.\n\n"
+            listing = self._listing(results, start) or self._no_results(rule_list)
             text += f"## {TITLES[rule_list]}\n\n{listing}"
             start += len(results)
         return f"{text}## Total\n\n"
+
+    def _no_results(self, rule_list: RuleList) -> str:
+        """O texto de uma lista vazia. Os limites podem ter tirado tudo o que ela tinha."""
+        hidden = [*self.hidden_problems, *self.hidden_questions]
+        count = sum(finding.rule in rule_list.rules for _, finding in hidden)
+        if count:
+            return f"Nenhum resultado mostrado: {count} de fora pelos limites.\n\n"
+        return "Nenhum resultado.\n\n"
 
     def _listing(self, results: list[Result], start: int = 1) -> str:
         header = ""
@@ -171,10 +180,11 @@ class Report:
 
     def _warnings(self) -> str:
         text = ""
-        for hidden, what, name in (
+        for results, what, name in (
             (self.hidden_problems, "`obrigatório` ou `recomendado`", MAX_PROBLEMS),
             (self.hidden_questions, "`a revisar`", MAX_QUESTIONS),
         ):
+            hidden = len(results)
             if hidden:
                 total = self.config.values[name] + hidden
                 text += (
