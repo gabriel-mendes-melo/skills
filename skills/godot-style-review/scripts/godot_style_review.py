@@ -72,7 +72,7 @@ from __future__ import annotations
 import sys
 
 if sys.version_info < (3, 11):
-    sys.exit("erro: o Python é antigo; instale o 3.11 ou mais novo, disponível como `python`")
+    sys.exit("erro: o Python é antigo; use o `python3` ou instale o 3.11 ou mais novo")
 
 import argparse
 import contextlib
