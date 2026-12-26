@@ -49,20 +49,37 @@ class OrderTest(RuleTestCase):
         self.assert_found("public-first", functions("+_a", "+b"), (5, RECOMMENDED))
 
     def test_order_of_variables_that_depend_on_others(self):
-        """Só mover a variável mudaria o valor dela."""
+        """Se a variável só fosse movida, o valor dela mudaria."""
         method = "\n\nfunc _c():\n\treturn _a\n"
-        for code, rule, is_unsafe in (
-            ("var _a = 1\nvar b = _a * 2\n", "property-order", True),
-            ("var _a = 1\nvar b = _c()\n" + method, "property-order", True),
-            ("@onready var _a = $A\n@onready var b = _a.name\n", "public-first", True),
-            ("var _a = 1\nvar b = 2\n", "property-order", False),
-            ("var _a = 1\nvar b = Foo._a\n", "property-order", False),
+        to_public = "`b` para a parte de variáveis públicas, antes de variáveis privadas"
+        after_a = ", e atribua o valor depois que `_a` tiver o dela"
+        depends = (
+            "`b` vem depois de `_a` e depende do valor dela",
+            f"mova só a declaração de {to_public}{after_a}",
+        )
+        only_order = ("`b` vem depois de `_a`", f"mova {to_public}")
+        for code, rule, expected in (
+            ("var _a = 1\nvar b = _a * 2\n", "property-order", depends),
+            ("var _a = 1\nvar b = _c()\n" + method, "property-order", depends),
+            (
+                "var _a = 1\nvar _d = 1\nvar b = _a * 2\n",
+                "property-order",
+                ("`b` vem depois de `_d` e depende do valor de `_a`", depends[1]),
+            ),
+            (
+                "@onready var _a = $A\n@onready var b = _a.name\n",
+                "public-first",
+                (
+                    "`b` é público e vem depois de `_a`, que é privado, e depende do valor de `_a`",
+                    f"mova só a declaração de `b` para antes de `_a`{after_a}",
+                ),
+            ),
+            ("var _a = 1\nvar b = 2\n", "property-order", only_order),
+            ("var _a = 1\nvar b = Foo._a\n", "property-order", only_order),
         ):
             with self.subTest(code=code):
-                found = [f.solution for f in check(code) if f.rule.id == rule]
-                self.assertEqual(1, len(found))
-                warning = "; cuidado: o valor de `b` usa `_a`, e só mover mudaria o resultado"
-                self.assertEqual(is_unsafe, found[0].endswith(warning), found[0])
+                found = [(f.message, f.solution) for f in check(code) if f.rule.id == rule]
+                self.assertEqual([expected], found)
 
     def test_methods_of_specific_engine_classes(self):
         after = functions("run", "_pressed")

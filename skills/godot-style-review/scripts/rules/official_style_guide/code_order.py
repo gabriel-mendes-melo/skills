@@ -117,10 +117,11 @@ def _own_names(tokens: list[Token]) -> list[str]:
     return names
 
 
-def _dependency_warning(member: Declaration, dependency: str) -> str:
+def _moving_only_the_declaration(name: str, place: str, dependency: str) -> str:
+    """A solução para a variável cujo valor usa `dependency`, que ficaria depois dela."""
     return (
-        f"; cuidado: o valor de `{member.name_text}` usa `{dependency}`, "
-        "e só mover mudaria o resultado"
+        f"mova só a declaração de `{name}` {place}, "
+        f"e atribua o valor depois que `{dependency}` tiver o dela"
     )
 
 
@@ -148,7 +149,8 @@ def _check_public_first(scope: ClassScope, findings: Findings) -> None:
             if used := _jumped_dependency(
                 member, scope.members, lambda m: m.name_text.startswith("_")
             ):
-                solution += _dependency_warning(member, used)
+                message += f", e depende do valor de `{used}`"
+                solution = _moving_only_the_declaration(name, f"para antes de `{private}`", used)
             findings.recommended(PUBLIC_FIRST, member.line, message, solution)
 
 
@@ -315,7 +317,9 @@ class _OrderChecker:
             if used := _jumped_dependency(
                 member, self.members, lambda m: GROUPS[_group_of(m, self.scope)][0] > rank
             ):
-                solution += _dependency_warning(member, used)
+                owner = "dela" if used == latest.name else f"de `{used}`"
+                message += f" e depende do valor {owner}"
+                solution = _moving_only_the_declaration(name, place, used)
             self.findings.required(rule, member.line, message, solution)
         elif member.kind != "func" and self.first_method:
             self._require_before_methods(member, name)
