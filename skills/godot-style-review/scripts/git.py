@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import difflib
+import re
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -16,6 +17,9 @@ from project import read_text
 BASE_SOLUTION = (
     "informe outra com `--config base=<branch>`; o `git branch -a` mostra as que existem"
 )
+
+# Os valores do core.autocrlf que trocam CRLF por LF no commit.
+AUTOCRLF_ON = ("true", "yes", "on", "1", "input")
 
 
 @dataclass
@@ -79,6 +83,34 @@ class Repository:
     def old_text(self, commit: str, path: str) -> str:
         return self._output("show", f"{commit}:./{path}").decode("utf-8", "surrogateescape")
 
+    def text_to_commit(self, path: str) -> str:
+        """O arquivo com as quebras de linha que o git vai guardar no commit.
+
+        No Windows, é comum o arquivo ter CRLF na pasta e LF no repositório.
+        """
+        text = read_text(self.root, path)
+        if "\r\n" in text and self._converts_to_lf(path):
+            return text.replace("\r\n", "\n")
+        return text
+
+    def _converts_to_lf(self, path: str) -> bool:
+        """Diz se o git troca CRLF por LF no commit, pelo .gitattributes ou pelo core.autocrlf."""
+        options = ("--eol", "-z", "--cached", "--others")
+        output = self._paths("--literal-pathspecs", "ls-files", *options, "--", path)
+        # Cada item é como `i/lf    w/crlf  attr/text=auto eol=lf`, um tab e o caminho.
+        match = output and re.match(r"i/(\S*)\s+w/\S*\s+attr/([^\t]*)\t", output[0])
+        if not match:
+            return False
+        in_index, attributes = match.group(1), match.group(2).split()
+        if "-text" in attributes:
+            return False
+        if "text" in attributes:
+            return True
+        config = self._run("config", "core.autocrlf").stdout.decode("utf-8", "replace")
+        is_automatic = "text=auto" in attributes or config.strip().lower() in AUTOCRLF_ON
+        # Na conversão automática, o git não mexe num arquivo que já está no repositório com CRLF.
+        return is_automatic and in_index not in ("crlf", "mixed")
+
     def changes(self, commit: str) -> list[Change]:
         """Mudanças desde o commit, incluindo o que não foi commitado e os arquivos novos."""
         fields = iter(self._paths("diff", "--name-status", "-z", "-M", "--relative", commit))
@@ -106,10 +138,10 @@ class Repository:
                 return old_path
         if not path.endswith(".gd"):
             return None
-        new_lines = read_text(self.root, path).split("\n")
+        new_lines = _lines(read_text(self.root, path))
         for old_path in deleted:
             if old_path.endswith(".gd"):
-                old_lines = self.old_text(commit, old_path).split("\n")
+                old_lines = _lines(self.old_text(commit, old_path))
                 if difflib.SequenceMatcher(None, old_lines, new_lines).ratio() >= 0.5:
                     return old_path
         return None
@@ -147,7 +179,12 @@ class LineChanges:
 
 
 def compare(old_text: str, new_text: str) -> LineChanges:
-    return LineChanges(old_text.split("\n"), new_text.split("\n"))
+    return LineChanges(_lines(old_text), _lines(new_text))
+
+
+def _lines(text: str) -> list[str]:
+    """As linhas, sem a diferença entre CRLF e LF, que faria todas parecerem mudadas."""
+    return [line.removesuffix("\r") for line in text.split("\n")]
 
 
 def keep_from_branch(

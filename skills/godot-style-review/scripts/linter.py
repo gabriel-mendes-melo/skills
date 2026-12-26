@@ -84,7 +84,7 @@ class _ProjectChecker:
         return []
 
     def _check_script(self, change: Change) -> list[Finding]:
-        text = read_text(self.root, change.path)
+        text = self.repository.text_to_commit(change.path)
         found = check_script(change.path, read_script(change.path, text), self.project)
         if change.old_path is None:
             return found

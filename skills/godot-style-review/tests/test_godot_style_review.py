@@ -343,6 +343,53 @@ class BranchTest(GitTestCase):
         self.assertIn("[new.gd:1](new.gd#L1)\n   - obrigatório", result.stdout)
         self.assertIn("[latin.gd:2](latin.gd#L2)\n   - obrigatório", result.stdout)
 
+    def test_crlf_only_in_the_folder(self):
+        """O arquivo tem CRLF na pasta e LF no repositório, como é comum no Windows."""
+        code = "extends Node\n\nvar _a = 1.\nvar _b = 1.\n"
+        scene = '[node name="my_node" type="Node"]\n'
+        self.write("a.gd", code)
+        self.write("moved.gd", code + "var _d = 2\n" * 9)
+        self.write("a.tscn", scene)
+        self.commit()
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+
+        def write_crlf(path: str, text: str) -> None:
+            self.write(path, text.replace("\n", "\r\n"))
+
+        write_crlf("a.gd", code + "var _c = 1.\n")
+        (self.root / "moved.gd").unlink()
+        write_crlf("other.gd", code + "var _d = 2\n" * 8 + "var _d = 2.\n")
+        write_crlf("a.tscn", scene + '[node name="other_node" type="Node"]\n')
+        write_crlf("new.gd", "extends Node\n")
+        attributes = self.root / ".gitattributes"
+        changed = {"a.gd:5", "other.gd:13", "a.tscn:2"}
+        for autocrlf, text, is_converted in (
+            ("true", "", True),
+            ("input", "", True),
+            ("false", "* text=auto eol=lf\n", True),
+            ("false", "*.gd text\n", True),
+            ("false", "", False),
+            ("true", "*.gd -text\n", False),
+        ):
+            with self.subTest(autocrlf=autocrlf, attributes=text):
+                self.git("config", "core.autocrlf", autocrlf)
+                attributes.write_text(text, encoding="utf-8")
+                output = self.run_script().stdout
+                found = re.findall(r"^\d+\. \[(.+?)\].*\n   - (?!.*há quebras)", output, re.M)
+                self.assertEqual(changed, set(found), output)
+                count = 0 if is_converted else 3
+                self.assertEqual(count, output.count(": line-ending]"), output)
+
+    def test_crlf_in_the_repository(self):
+        """O git não converte sozinho um arquivo que já está no repositório com CRLF."""
+        self.write("a.gd", "extends Node\r\n\r\nvar _a = 1.\r\n")
+        self.commit()
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.git("config", "core.autocrlf", "true")
+        self.write("a.gd", "extends Node\r\n\r\nvar _a = 1.\r\nvar _b = 1.\r\n")
+        output = self.run_script().stdout
+        self.assertEqual(["a.gd:4"], re.findall(r"^\d+\. \[(.+?)\]", output, re.M), output)
+
     def test_disabled_rules_for_other_files(self):
         self.write("BadName.gd", "extends Node\n")
         self.write("level.tscn", '[node name="my_node" type="Node"]\n')
