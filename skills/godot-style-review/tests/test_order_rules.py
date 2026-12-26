@@ -51,18 +51,18 @@ class OrderTest(RuleTestCase):
     def test_order_of_variables_that_depend_on_others(self):
         """Só mover a variável mudaria o valor dela."""
         method = "\n\nfunc _c():\n\treturn _a\n"
-        for code, rule, place in (
-            ("var _a = 1\nvar b = _a * 2\n", "property-order", "_init"),
-            ("var _a = 1\nvar b = _c()\n" + method, "property-order", "_init"),
-            ("@onready var _a = $A\n@onready var b = _a.name\n", "public-first", "_ready"),
-            ("var _a = 1\nvar b = 2\n", "property-order", ""),
-            ("var _a = 1\nvar b = Foo._a\n", "property-order", ""),
+        for code, rule, is_unsafe in (
+            ("var _a = 1\nvar b = _a * 2\n", "property-order", True),
+            ("var _a = 1\nvar b = _c()\n" + method, "property-order", True),
+            ("@onready var _a = $A\n@onready var b = _a.name\n", "public-first", True),
+            ("var _a = 1\nvar b = 2\n", "property-order", False),
+            ("var _a = 1\nvar b = Foo._a\n", "property-order", False),
         ):
             with self.subTest(code=code):
                 found = [f.solution for f in check(code) if f.rule.id == rule]
                 self.assertEqual(1, len(found))
-                end = f"declare `b` sem valor e calcule-o no começo do `{place}`"
-                self.assertEqual(bool(place), end in found[0], found[0])
+                warning = "; cuidado: o valor de `b` usa `_a`, e só mover mudaria o resultado"
+                self.assertEqual(is_unsafe, found[0].endswith(warning), found[0])
 
     def test_methods_of_specific_engine_classes(self):
         after = functions("run", "_pressed")

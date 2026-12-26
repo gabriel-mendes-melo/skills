@@ -152,6 +152,12 @@ class FormattingTest(RuleTestCase):
 class SolutionTest(AllRulesTestCase):
     def test_solutions(self):
         cases = [
+            ("missing-comma", "var a = [\n\t1\n]\n", "ponha uma vírgula logo após `1`"),
+            (
+                "missing-comma",
+                "var a = [\n\tfunc():\n\t\tif b:\n\t\t\tfoo()\n]\n",
+                "ponha uma vírgula no fim da função, na linha 4",
+            ),
             ("omitted-zero", "var a = 400.\n", "`400.0`"),
             ("omitted-zero", "var a = .5\n", "`0.5`"),
             ("hexadecimal-case", "var a = 0XFB\n", "`0xfb`"),

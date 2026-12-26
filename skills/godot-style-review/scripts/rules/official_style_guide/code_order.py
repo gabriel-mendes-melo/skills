@@ -117,11 +117,10 @@ def _own_names(tokens: list[Token]) -> list[str]:
     return names
 
 
-def _moved_with_dependency(member: Declaration, dependency: str) -> str:
-    name, method = member.name_text, "_ready" if member.is_onready else "_init"
+def _dependency_warning(member: Declaration, dependency: str) -> str:
     return (
-        f"; como o valor de `{name}` usa `{dependency}`, que ficaria depois, "
-        f"declare `{name}` sem valor e calcule-o no começo do `{method}`"
+        f"; cuidado: o valor de `{member.name_text}` usa `{dependency}`, "
+        "e só mover mudaria o resultado"
     )
 
 
@@ -149,7 +148,7 @@ def _check_public_first(scope: ClassScope, findings: Findings) -> None:
             if used := _jumped_dependency(
                 member, scope.members, lambda m: m.name_text.startswith("_")
             ):
-                solution += _moved_with_dependency(member, used)
+                solution += _dependency_warning(member, used)
             findings.recommended(PUBLIC_FIRST, member.line, message, solution)
 
 
@@ -316,7 +315,7 @@ class _OrderChecker:
             if used := _jumped_dependency(
                 member, self.members, lambda m: GROUPS[_group_of(m, self.scope)][0] > rank
             ):
-                solution += _moved_with_dependency(member, used)
+                solution += _dependency_warning(member, used)
             self.findings.required(rule, member.line, message, solution)
         elif member.kind != "func" and self.first_method:
             self._require_before_methods(member, name)
