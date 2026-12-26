@@ -436,6 +436,14 @@ class BranchTest(GitTestCase):
         output = self.run_script().stdout
         self.assertEqual(["a.gd:4"], re.findall(r"^\d+\. \[(.+?)\]", output, re.M), output)
 
+    def test_crlf_committed_by_the_branch(self):
+        """O CRLF que a branch já commitou continua no repositório, mesmo com o autocrlf ligado."""
+        self.write("a.gd", "extends Node\r\n")
+        self.commit()
+        self.git("config", "core.autocrlf", "true")
+        output = self.run_script().stdout
+        self.assertEqual(1, output.count(": line-ending]"), output)
+
     def test_disabled_rules_for_other_files(self):
         self.write("BadName.gd", "extends Node\n")
         self.write("level.tscn", '[node name="my_node" type="Node"]\n')
