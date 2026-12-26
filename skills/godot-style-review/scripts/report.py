@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+from collections import Counter
 from dataclasses import dataclass, replace
 from pathlib import Path
 from urllib.parse import quote
@@ -25,6 +26,10 @@ from rule_index import CUSTOM_RULES, OFFICIAL_STYLE_GUIDE
 # Um item com mais linhas que isto só diz onde ler, em vez de mostrar o código.
 MAX_EXCERPT_LINES = 120
 MAX_EXCERPT_WIDTH = 200
+
+# Uma lista final com mais itens que isto só aparece inteira no arquivo dela. Na conversa, o agente
+# teria que copiar tudo.
+MAX_SHOWN_RESULTS = 30
 
 ANSWERS = ("sim", "não", "dúvida")
 LEVELS = (REQUIRED, RECOMMENDED, REVIEW)
@@ -68,7 +73,27 @@ class Report:
 
     def full(self) -> str:
         """Todos os resultados, a contagem, as regras desligadas e os avisos."""
-        return f"{self._lists()}{self._count()}\n{self._disabled()}{self._warnings()}"
+        return self._lists() + self._ending()
+
+    def full_or_summary(self) -> str:
+        """Todos os resultados ou, se forem muitos, só quantos há de cada regra."""
+        if len(self.results) <= MAX_SHOWN_RESULTS:
+            return self.full()
+        text = (
+            f"São {len(self.results)} itens. A lista inteira está no arquivo da linha "
+            "`lista final:`. Este é o resumo:\n\n"
+        )
+        for rule_list in self.rule_lists:
+            results = [x for x in self.results if x[1].rule in rule_list.rules]
+            counts = Counter(
+                (finding.level, f"[{finding.rule.section}: {finding.rule.id}]")
+                for _, finding in results
+            )
+            ordered = sorted(counts.items(), key=lambda x: (LEVELS.index(x[0][0]), -x[1]))
+            lines = [f"- {count} {level}: {rule}\n" for (level, rule), count in ordered]
+            listing = "".join(lines) + "\n" if lines else self._no_results(rule_list)
+            text += f"## {TITLES[rule_list]}\n\n{listing}"
+        return text + self._ending()
 
     def answer(self, texts: list[str]) -> None:
         """Aplica respostas como `1=sim`. Os números são os da saída do `--reviews`."""
@@ -96,7 +121,11 @@ class Report:
             listing = self._listing(results, start) or self._no_results(rule_list)
             text += f"## {TITLES[rule_list]}\n\n{listing}"
             start += len(results)
-        return f"{text}## Total\n\n"
+        return text
+
+    def _ending(self) -> str:
+        """O que vem depois das listas."""
+        return f"## Total\n\n{self._count()}\n{self._disabled()}{self._warnings()}"
 
     def _no_results(self, rule_list: RuleList) -> str:
         """O texto de uma lista vazia. Os limites podem ter tirado tudo o que ela tinha."""

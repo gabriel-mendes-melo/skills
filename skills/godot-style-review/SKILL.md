@@ -20,5 +20,5 @@ argument-hint: "[--config <nome=valor ...>] [--config-only <nome=valor ...>]"
    3. Responda à pergunta da linha `a revisar` com `sim` ou `não`. Só se isso não bastar, leia mais do projeto. Se ainda não der para saber, responda `dúvida`.
 4. Na mesma pasta, rode `python "<pasta desta skill>/scripts/godot_style_review.py" --answers "<arquivo da linha revisão:>" <número do item>=<resposta>`, com uma resposta para cada item, como em `1=sim 2=não 3=dúvida`.
    - Não acrescente os parâmetros da skill: a configuração já está guardada no arquivo.
-5. Mostre a saída do último comando inteira, com a linha `lista final:`, fora de bloco de código e sem mudar nada. Se ela vier cortada, leia o texto no arquivo dessa linha.
+5. Mostre a saída do último comando inteira, com a linha `lista final:`, fora de bloco de código e sem mudar nada. Se ela for um resumo, não acrescente os itens. Se ela vier cortada, leia o texto no arquivo dessa linha.
 6. Pare.

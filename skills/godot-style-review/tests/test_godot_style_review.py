@@ -191,6 +191,29 @@ class BranchTest(GitTestCase):
         self.assertIn("   - recomendado: `_a` usa `:=`", final)
         self.assertIn("\n0 obrigatório, 1 recomendado, 0 a revisar\n", final)
 
+    def test_summarizes_a_long_final_list(self):
+        for count, is_long in ((29, False), (30, True)):
+            with self.subTest(count=count):
+                lines = "var _a = 1.\n" * count
+                self.write("a.gd", f"extends Node\n\nsignal b\n\n{lines}")
+                _, path = self.start_review()
+                answered = self.run_script(arguments=("--answers", path, "1=não")).stdout
+                self.configure("signal-tense=off")
+                without_questions = self.run_script(arguments=("--reviews",)).stdout
+                self.configure("signal-tense=on")
+                self.assertNotIn("São ", without_questions)
+                self.assertEqual(is_long, answered.startswith(f"São {count + 1} itens."), answered)
+                if not is_long:
+                    continue
+                self.assertNotIn("a.gd:", answered)
+                self.assertIn(
+                    f"- {count} obrigatório: [Numbers: omitted-zero]\n"
+                    "- 1 obrigatório: [Signals: signal-tense]\n\n## Total\n\n",
+                    answered,
+                )
+                final = Path(unquote(re.search(r"^lista final: .*\((.+)\)$", answered, re.M)[1]))
+                self.assertEqual(count, final.read_text("utf-8").count(": omitted-zero]"))
+
     def test_answers_match_the_questions_when_the_code_changes(self):
         self.write("a.gd", "extends Node\n\nsignal level_start\nsignal door_open\n")
         _, path = self.start_review()

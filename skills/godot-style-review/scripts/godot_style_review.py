@@ -57,7 +57,8 @@ diz quantos ficaram de fora pelos limites, e outra linha, quais regras estão de
 
 O `--answers` não confere nada de novo: o código e a configuração que valem são os do `--reviews`.
 Nele, "sim" tira o item da lista, "não" o troca por `obrigatório` ou, se a regra for só uma
-sugestão, por `recomendado`, e "dúvida" o mantém. A lista final também fica num arquivo da pasta temporária do sistema, o da linha `lista final:`.
+sugestão, por `recomendado`, e "dúvida" o mantém. Com mais
+de 30 itens, a saída só traz quantos há de cada regra. A lista final inteira também fica num arquivo da pasta temporária do sistema, o da linha `lista final:`.
 
 Cada execução tem os seus arquivos, com um id próprio, e várias podem rodar ao mesmo tempo no mesmo
 projeto. O `--answers` apaga o arquivo da revisão, e o `--reviews`, o que sobrou há mais de 1 dia.
@@ -196,7 +197,8 @@ def review_branch(root: Path, config: Config, header: str, only_reviews: bool) -
     header += warnings
     report = Report(root, results, config)
     if only_reviews and not report.has_reviews():
-        print(f"{report.full()}\n{final_list_line(save_final_list(header + report.full()))}")
+        path = save_final_list(header + report.full())
+        print(f"{report.full_or_summary()}\n{final_list_line(path)}")
         return 0
     if only_reviews:
         path = save_review(SavedReview(root, config.changes(), header, results))
@@ -207,14 +209,14 @@ def review_branch(root: Path, config: Config, header: str, only_reviews: bool) -
 
 
 def answer_review(path: str, *answers: str) -> int:
-    """Aplica as respostas à revisão guardada, grava a lista final e a mostra."""
+    """Aplica as respostas à revisão guardada, grava a lista final e a mostra ou a resume."""
     review = load_review(path)
     config = Config(review.config)
     config.apply()
     report = Report(review.root, review.results, config)
     report.answer(list(answers))
-    final_list = review.header + report.full()
-    print(f"{final_list}\n{final_list_line(finish_review(path, final_list))}")
+    final_path = finish_review(path, review.header + report.full())
+    print(f"{review.header}{report.full_or_summary()}\n{final_list_line(final_path)}")
     return 0
 
 
