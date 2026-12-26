@@ -52,7 +52,7 @@ class OrderTest(RuleTestCase):
         """Se a variável só fosse movida, o valor dela mudaria."""
         method = "\n\nfunc _c():\n\treturn _a\n"
         to_public = "`b` para a parte de variáveis públicas, antes de variáveis privadas"
-        careful = ", mas cuidado, porque `b` seria calculada antes de `_a` receber o valor"
+        careful = ", mas cuidado: o valor de `b` depende de `_a` e pode mudar"
         depends = (
             "`b` vem depois de `_a` e depende do valor dela",
             f"mova {to_public}{careful}",

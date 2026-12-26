@@ -119,9 +119,7 @@ def _own_names(tokens: list[Token]) -> list[str]:
 
 def _dependency_warning(name: str, dependency: str) -> str:
     """O cuidado ao mover a variável cujo valor usa `dependency`, que ficaria depois dela."""
-    return (
-        f", mas cuidado, porque `{name}` seria calculada antes de `{dependency}` receber o valor"
-    )
+    return f", mas cuidado: o valor de `{name}` depende de `{dependency}` e pode mudar"
 
 
 def _check_public_first(scope: ClassScope, findings: Findings) -> None:

@@ -8,7 +8,7 @@ O que muda em cada versão do plugin `gabriel-mendes-skills`. O que houve antes 
 - No Windows, um arquivo com CRLF na pasta e LF no repositório não faz mais a revisão acusar código antigo. A `line-ending` só acusa o CRLF que o git guardaria no commit.
 - Quando os limites escondem todos os resultados de um grupo de regras, a lista diz quantos ficaram de fora, em vez de "Nenhum resultado.".
 - A `parentheses` não manda mais tirar os parênteses de `~(a | b)` e de `-(3 ** b)`, o que mudaria o resultado.
-- A `property-order` e a `public-first` dizem quando a variável fora de ordem depende do valor de outra. Nesse caso, a solução avisa que a variável movida seria calculada antes de a outra receber o valor.
+- A `property-order` e a `public-first` dizem quando a variável fora de ordem depende do valor de outra. Nesse caso, a solução avisa que o valor da variável movida pode mudar.
 - A `missing-comma` manda pôr a vírgula no fim da função, e não depois do `:`, quando o último item da lista é uma função.
 - A `ambiguous-type` não acusa mais `var a := JSON.new()` nem outras classes com o nome todo em maiúsculas ou com `_` no começo. A `redundant-type` passa a acusar `var a: JSON = JSON.new()`.
 - As regras de nomes aceitam letras latinas com acento, como em `_posição`.
