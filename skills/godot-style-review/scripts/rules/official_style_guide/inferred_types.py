@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from findings import Findings, Rule
+from findings import RECOMMENDED, Findings, Rule
 from parser import Declaration, Statement, Variable, read_variable
 from rules.utils.source_file import SourceFile
 from rules.utils.value_types import literal_type, type_text, written_type
 
 SECTION = "Inferred types"
 
+# O guia só diz "prefer" sobre declarar o tipo. Por isso, as duas primeiras são recomendações.
 # tipo declarado quando não aparece no valor
 AMBIGUOUS_TYPE = Rule(
     "ambiguous-type", SECTION, "otherwise prefer writing the type explicitly"
@@ -46,12 +47,20 @@ def _check_inferred(
         question = f"o valor de `{name.text}` mostra o tipo dela?"
         problem = f"`{name.text}` usa `:=`, mas o valor não mostra o tipo dela"
         places = (file.place(statement.line, statement.tokens[-1].end_line),)
-        findings.review(UNCLEAR_TYPE, name.line, question, problem, declare, places=places)
+        findings.review(
+            UNCLEAR_TYPE,
+            name.line,
+            question,
+            problem,
+            declare,
+            places=places,
+            level_if_no=RECOMMENDED,
+        )
     elif written is None:
         message = f"`{name.text}` usa `:=`, mas o tipo não aparece no valor"
         literal = literal_type(variable.value)
         solution = f"troque `:=` por `: {literal} =`" if literal else declare
-        findings.required(AMBIGUOUS_TYPE, name.line, message, solution)
+        findings.recommended(AMBIGUOUS_TYPE, name.line, message, solution)
 
 
 def _check_declared(

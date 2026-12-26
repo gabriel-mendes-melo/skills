@@ -17,7 +17,7 @@ from urllib.parse import quote, unquote
 from support import SCRIPTS_PATH, GitTestCase, functions
 
 from config import FILE_NAME
-from rules.official_style_guide.inferred_types import AMBIGUOUS_TYPE
+from rules.official_style_guide.numbers import OMITTED_ZERO
 
 
 class BranchTest(GitTestCase):
@@ -28,7 +28,7 @@ class BranchTest(GitTestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.temp = Path(temp.name)  # a pasta temporária do sistema, para o script
-        self.write("old.gd", "extends Node\n\nvar _a := 0\n")
+        self.write("old.gd", "extends Node\n\nvar _a = 1.\n")
         self.commit()
         # A branch padrão do remoto, com a qual o script compara.
         self.git("update-ref", "refs/remotes/origin/main", "HEAD")
@@ -89,21 +89,21 @@ class BranchTest(GitTestCase):
         return result.stdout
 
     def test_ignores_code_from_before_the_branch(self):
-        self.write("old.gd", "extends Node\n\nvar _a := 0\nvar _b: int\n")
+        self.write("old.gd", "extends Node\n\nvar _a = 1.\nvar _b: int\n")
         result = self.run_script()
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertNotIn("old.gd:3", result.stdout)
         self.assertNotIn("guia:", result.stdout)
 
     def test_reports_code_from_the_branch(self):
-        self.write("new.gd", "extends Node\n\nvar _a := 0\n")
+        self.write("new.gd", "extends Node\n\nvar _a = 1.\n")
         result = self.run_script()
         self.assertEqual(1, result.returncode, result.stdout + result.stderr)
         self.assertIn("[new.gd:3](new.gd#L3)\n   - obrigatório", result.stdout)
-        self.assertIn("[Inferred types: ambiguous-type]", result.stdout)
+        self.assertIn("[Numbers: omitted-zero]", result.stdout)
 
     def test_links_open_the_code_and_the_guide(self):
-        self.write("new.gd", "extends Node\n\nvar _a := 0\nvar _b := 0\n")
+        self.write("new.gd", "extends Node\n\nvar _a = 1.\nvar _b = 1.\n")
         folder = self.root / "scenes"
         folder.mkdir()
         output = self.run_script(folder=folder).stdout
@@ -113,7 +113,7 @@ class BranchTest(GitTestCase):
         name, line = re.search(r"   - guia: (.*):(\d+)\n", output).groups()
         self.assertEqual(path.name, name)
         quoted = path.read_text(encoding="utf-8").split("\n")[int(line) - 1]
-        self.assertIn(AMBIGUOUS_TYPE.quote, quoted)
+        self.assertIn(OMITTED_ZERO.quote, quoted)
 
     def test_links_escape_the_path(self):
         self.write("My File (1).tscn", '[node name="A" type="Node"]\n')
@@ -121,7 +121,7 @@ class BranchTest(GitTestCase):
         self.assertIn("[My File (1).tscn](My%20File%20%281%29.tscn)\n", output)
 
     def test_numbers_the_results(self):
-        self.write("new.gd", "extends Node\n\nvar _a := 0\nvar _b := 0\n")
+        self.write("new.gd", "extends Node\n\nvar _a = 1.\nvar _b = 1.\n")
         output = self.run_script().stdout
         numbers = re.findall(r"^(\d+)\. \[new\.gd:\d+\]\(new\.gd#L\d+\)\n   - \S", output, re.M)
         self.assertEqual([str(i) for i in range(1, len(numbers) + 1)], numbers)
@@ -140,7 +140,7 @@ class BranchTest(GitTestCase):
 
     def test_limits_only_the_reviews(self):
         self.write("a.gd", "extends Node\n\nsignal b\nsignal c\nsignal d\n")
-        self.write("e.gd", "extends Node\n\n" + "var _a := 0\n" * 40)
+        self.write("e.gd", "extends Node\n\n" + "var _a = 1.\n" * 40)
         full = self.run_script().stdout
         self.assertIn("\n40 obrigatório, 0 recomendado, 3 a revisar\n", full)
         self.assertNotIn("aviso:", full)
@@ -153,7 +153,7 @@ class BranchTest(GitTestCase):
         # A sugestão vem antes no arquivo, mas a quebra do guia tem prioridade.
         long_line = f"\tprint({'x' * 80})\n"
         self.write("a.gd", "extends Node\n\n\nfunc _f():\n" + long_line)
-        self.write("b.gd", "extends Node\n\nvar _a := 0\n\nsignal c\n")
+        self.write("b.gd", "extends Node\n\nvar _a = 1.\n\nsignal c\n")
         output = self.run_script(arguments=("--config", "max-problems=1")).stdout
         self.assertIn("1. [b.gd:", output)
         self.assertIn("\n1 obrigatório, 0 recomendado, 1 a revisar\n", output)
@@ -171,7 +171,7 @@ class BranchTest(GitTestCase):
 
     def test_builds_the_final_list_from_the_answers(self):
         self.write("a.gd", "extends Node\n\nsignal b\nsignal c\nsignal d\n")
-        self.write("e.gd", "extends Node\n\nvar _a := 0\n")
+        self.write("e.gd", "extends Node\n\nvar _a = 1.\n")
         output, path = self.start_review()
         self.assertTrue(output.endswith("\n3 a revisar\n"), output)
         self.assertNotIn("obrigatório", output)
@@ -182,6 +182,14 @@ class BranchTest(GitTestCase):
         self.assertIn("   - a revisar: o sinal `d` está no passado?\n", final)
         self.assertIn("\n2 obrigatório, 0 recomendado, 1 a revisar\n", final)
         self.assertEqual(["1", "2", "3"], re.findall(r"^(\d+)\. ", final, re.M))
+
+    def test_no_to_a_suggestion_is_only_recommended(self):
+        self.write("a.gd", "extends Node\n\nvar _a := Input.get_axis(1, 2)\n")
+        output, path = self.start_review()
+        self.assertIn(": unclear-type]", output)
+        final = self.final_list(path, "1=não")
+        self.assertIn("   - recomendado: `_a` usa `:=`", final)
+        self.assertIn("\n0 obrigatório, 1 recomendado, 0 a revisar\n", final)
 
     def test_answers_match_the_questions_when_the_code_changes(self):
         self.write("a.gd", "extends Node\n\nsignal level_start\nsignal door_open\n")
@@ -228,7 +236,7 @@ class BranchTest(GitTestCase):
         self.assertNotIn("5| ", output)
 
     def test_reviews_without_questions_show_the_final_list(self):
-        self.write("a.gd", "extends Node\n\nvar _a := 0\n")
+        self.write("a.gd", "extends Node\n\nvar _a = 1.\n")
         full = self.run_script().stdout
         result = self.run_script(arguments=("--reviews",))
         self.assertEqual(0, result.returncode, result.stderr)
@@ -291,7 +299,7 @@ class BranchTest(GitTestCase):
         self.assertEqual(expected | {Path(review).name}, {x.name for x in self.temp.iterdir()})
 
     def test_final_list_without_answers_is_the_full_list(self):
-        self.write("a.gd", "extends Node\n\nvar _a := 0\n\n\n" + functions("_b"))
+        self.write("a.gd", "extends Node\n\nvar _a = 1.\n\n\n" + functions("_b"))
         self.write("b.gd", "extends Node\n\nsignal c\n")
         self.configure("custom-rules=on", "quotes=off", "max-problems=1")
         full = self.run_script().stdout
@@ -408,14 +416,14 @@ class BranchTest(GitTestCase):
         self.assertIn("0 obrigatório", result.stdout)
 
     def test_disables_rules_by_name(self):
-        self.write("a.gd", "extends Node\n\nsignal b\nsignal c\n\nvar _a := 0\nvar D: int\n")
+        self.write("a.gd", "extends Node\n\nsignal b\nsignal c\n\nvar _a = 1.\nvar D: int\n")
         output = self.run_script().stdout
-        for rule in ("signal-tense", "ambiguous-type", "variable-name"):
+        for rule in ("signal-tense", "omitted-zero", "variable-name"):
             self.assertIn(f": {rule}]", output)
-        self.configure("signal-tense=off", "ambiguous-type=off")
+        self.configure("signal-tense=off", "omitted-zero=off")
         output = self.run_script().stdout
         self.assertNotIn(": signal-tense]", output)
-        self.assertNotIn(": ambiguous-type]", output)
+        self.assertNotIn(": omitted-zero]", output)
         self.assertIn(": variable-name]", output)
 
         reviews = self.run_script(arguments=("--reviews",)).stdout
@@ -549,7 +557,7 @@ class BranchTest(GitTestCase):
         self.assertNotIn("regras desligadas", final)
 
     def test_compares_with_the_base_of_the_config(self):
-        self.write("a.gd", "extends Node\n\nvar _a := 0\n")
+        self.write("a.gd", "extends Node\n\nvar _a = 1.\n")
         self.commit()
         self.git("branch", "develop")
         self.assertIn("a.gd:3", self.run_script().stdout)

@@ -82,7 +82,8 @@ class Report:
                 if answers[number] == "sim":
                     continue
                 if answers[number] == "não":
-                    finding = replace(finding, level=REQUIRED, message=finding.problem, problem="")
+                    level = finding.level_if_no
+                    finding = replace(finding, level=level, message=finding.problem, problem="")
             answered.append((path, finding))
         self.results = _by_level(answered)
 

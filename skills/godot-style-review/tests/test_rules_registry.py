@@ -10,7 +10,7 @@ from unittest import mock
 from support import ALL_ENTRIES, SCRIPTS_PATH, RuleTestCase
 
 from config import BASE, GROUPS, LIMITS
-from findings import REQUIRED, Rule
+from findings import RECOMMENDED, REQUIRED, Rule
 from rule_index import CUSTOM_RULES, OFFICIAL_STYLE_GUIDE
 from rules.official_style_guide.names import VARIABLE_NAME
 
@@ -63,7 +63,7 @@ class RegistryTest(RuleTestCase):
         self.assert_found("variable-name", code, (1, REQUIRED))
         with mock.patch.object(entry, "enabled", False):
             self.assert_found("variable-name", code)
-            self.assert_found("ambiguous-type", code, (1, REQUIRED))
+            self.assert_found("ambiguous-type", code, (1, RECOMMENDED))
 
 
 if __name__ == "__main__":

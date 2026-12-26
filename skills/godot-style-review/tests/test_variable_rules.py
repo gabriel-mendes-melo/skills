@@ -6,7 +6,7 @@ import unittest
 
 from support import RuleTestCase, check, in_function
 
-from findings import REQUIRED, REVIEW
+from findings import RECOMMENDED, REQUIRED, REVIEW
 
 
 class VariablesTest(RuleTestCase):
@@ -47,7 +47,7 @@ class VariablesTest(RuleTestCase):
         self.assert_found(rule, in_function(*branches, "else:", "\tbar(a)"))
 
     def test_types(self):
-        self.assert_found("ambiguous-type", "var a := 0\n", (1, REQUIRED))
+        self.assert_found("ambiguous-type", "var a := 0\n", (1, RECOMMENDED))
         self.assert_found("redundant-type", "var a: Foo = Foo.new()\n", (1, REQUIRED))
         # O guia só fala de variáveis nesta regra.
         self.assert_found("ambiguous-type", "const A := 0\n")
