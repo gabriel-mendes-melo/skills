@@ -47,7 +47,7 @@ class Report:
         self.root = root
         self.config = config
         self.rule_lists = config.rule_lists()
-        max_problems, max_questions = config.values[MAX_PROBLEMS], config.values[MAX_QUESTIONS]
+        max_problems, max_questions = config.limit(MAX_PROBLEMS), config.limit(MAX_QUESTIONS)
         self.places = guide_places()
         unique = {self._result_text(result): result for result in results}.values()
         reviews = [result for result in unique if result[1].level == REVIEW]
@@ -165,10 +165,10 @@ class Report:
 
     def _code(self, places: tuple[Place, ...], shown: set[Place]) -> list[str]:
         """O código para responder a uma pergunta. `shown` são os trechos dos itens anteriores."""
-        places = _joined(places)
-        size = sum(place.last - place.first + 1 for place in places if place not in shown)
+        joined = _joined(places)
+        size = sum(place.last - place.first + 1 for place in joined if place not in shown)
         lines = []
-        for place in places:
+        for place in joined:
             numbers = f"linhas {place.first} a {place.last}"
             if place.first == place.last:
                 numbers = f"linha {place.first}"
@@ -216,14 +216,14 @@ class Report:
         ):
             hidden = len(results)
             if hidden:
-                total = self.config.values[name] + hidden
+                total = self.config.limit(name) + hidden
                 text += (
                     f"\naviso: o resultado não cobre o PR inteiro, porque há mais {hidden} {what}; "
                     f"para ver todos, use `--config {name}={total}`\n"
                 )
         for name in LIMITS:
             default = self.config.defaults[name]
-            if self.config.values[name] > default:
+            if self.config.limit(name) > int(default):
                 text += f"\naviso: com o {name} acima de {default}, a revisão pode ter mais erros\n"
         return text
 

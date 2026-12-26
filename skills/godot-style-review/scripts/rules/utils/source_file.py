@@ -115,7 +115,7 @@ class SourceFile:
         return self.script.lines[start.line - 1][start.col : end.end_col]
 
     def _is_in_property(self, statement: Statement) -> bool:
-        parent = statement.parent and self.declaration(statement.parent)
+        parent = self.declaration(statement.parent) if statement.parent else None
         return parent is not None and parent.kind == "var"
 
     def _class_scopes(

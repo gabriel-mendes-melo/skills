@@ -18,11 +18,15 @@ def check(file: SourceFile, findings: Findings) -> None:
             for statement in function.statement.walk():
                 declaration = file.declaration(statement)
                 if declaration and declaration.kind == "var" and declaration.name:
-                    _check_distance(file, declaration, findings)
+                    _check_distance(file, declaration, declaration.name, findings)
 
 
-def _check_distance(file: SourceFile, declaration: Declaration, findings: Findings) -> None:
-    statement, name = declaration.statement, declaration.name
+def _check_distance(
+    file: SourceFile, declaration: Declaration, name: Token, findings: Findings
+) -> None:
+    statement = declaration.statement
+    if statement.parent is None:
+        return
     siblings = statement.parent.children
     after = siblings[siblings.index(statement) + 1 :]
     target = _closest_use(after, name.text)

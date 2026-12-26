@@ -47,7 +47,7 @@ def _check_member(
     is_used, doubts = usage.places(scope, member)
     if is_used:
         return
-    name = member.name.text
+    name = member.name_text
     kind, action = KINDS[member.kind]
     what = f"{kind} `{name}`"
     may_be_from_engine = member.kind == "func" and _is_from_engine(usage, scope, name) is None
@@ -123,7 +123,7 @@ def _is_called_by_others(usage: Usage, scope: ProjectClass, member: Declaration)
     """Funções que o Godot, a classe mãe ou um addon de testes chama."""
     if member.kind != "func":
         return False
-    name = member.name.text
+    name = member.name_text
     ancestors = scope.ancestors()
     is_overriding = any(ancestor.declares(name) for ancestor in ancestors)
     if is_overriding or _is_from_engine(usage, scope, name):

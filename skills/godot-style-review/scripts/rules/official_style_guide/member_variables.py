@@ -24,7 +24,7 @@ def check(file: SourceFile, findings: Findings) -> None:
                 continue
             if member.is_export or member.is_onready or member.statement.children:
                 continue
-            name = member.name.text
+            name = member.name_text
             users = [m for m in scope.members if m is not member and _uses(file, m, name)]
             if len(users) == 1 and users[0].kind == "func" and users[0].name:
                 _check_use(file, member, users[0], findings)
@@ -34,7 +34,7 @@ def _check_use(
     file: SourceFile, member: Declaration, method: Declaration, findings: Findings
 ) -> None:
     """Confere a variável que só um método usa. Só pergunta quando o código não basta."""
-    name, user = member.name.text, method.name.text
+    name, user = member.name_text, method.name_text
     uses = _find_uses(file, method, name)
     is_written = any(_is_write(statement, i) for statement, i in uses)
     if is_written and _reads_first(uses, name):
@@ -43,8 +43,8 @@ def _check_use(
     # A comparação é só pelo nome: em outro arquivo, ele pode ser de outra variável.
     others = file.project.other_files_with(name, file.path)
     if others:
-        places = ", ".join(f"`{other}`" for other in others)
-        question += f" O nome também aparece em {places}"
+        paths = ", ".join(f"`{other}`" for other in others)
+        question += f" O nome também aparece em {paths}"
     problem = f"só `{user}` usa `{name}`, e o valor não precisa sobreviver fora dele"
     solution = f"declare `{name}` dentro de `{user}`"
     if not others and not is_written and _is_literal(member) and not _is_in_text(file, name):

@@ -193,7 +193,7 @@ class Project:
         else:
             target = self._script_path(reference.text.strip("\"'"), path)
         script = self.script(target) if target else None
-        return (target, script.root, script.root) if script else None
+        return (target, script.root, script.root) if target and script else None
 
     @staticmethod
     def _is_compound(tokens: list[Token]) -> bool:

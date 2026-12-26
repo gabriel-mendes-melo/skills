@@ -50,7 +50,7 @@ def _check_format(token: Token, findings: Findings) -> None:
 def _check_separator(token: Token, findings: Findings) -> None:
     text = token.text
     prefix = _prefix(text)
-    digits = text[2:] if prefix else re.match(r"[\d_]*", text).group()
+    digits = text[2:] if prefix else re.split(r"[^\d_]", text, maxsplit=1)[0]
     suffix = text[len(prefix) + len(digits) :]
     plain = digits.replace("_", "")
     is_large = len(plain) >= LARGE_NUMBER_DIGITS

@@ -155,7 +155,7 @@ class Usage:
             self._read_uses(statement, scope, member, names)
             if member is not None and member.kind == "class":
                 body = statement.children
-                name = member.name.text if member.name else ""
+                name = member.name_text if member.name else ""
                 header = [statement, *body[:1]]
                 self._read_class(ProjectClass(scope.path, name, body, header, scope))
                 continue
@@ -214,7 +214,7 @@ class Usage:
                 # `super()` chama o método de mesmo nome da classe mãe.
                 if member is not None and member.name is not None:
                     use.owner_kind = "super"
-                    self._add(member.name.text, use)
+                    self._add(member.name_text, use)
                 continue
             if i > 0 and tokens[i - 1].text == ".":
                 use.owner_kind, use.owner = owner_before_dot(tokens, i - 1)
@@ -226,7 +226,7 @@ class Usage:
 
     def places(self, scope: ProjectClass, member: Declaration) -> tuple[bool, list[Use]]:
         """Diz se o membro é usado e, se não há certeza, os lugares que podem ser dele."""
-        name = member.name.text
+        name = member.name_text
         if name in self.loose_words:
             return True, []
         doubts = []
@@ -244,7 +244,7 @@ class Usage:
         return False, doubts
 
     def _belongs(self, use: Use, scope: ProjectClass, member: Declaration) -> str:
-        name = member.name.text
+        name = member.name_text
         if use.is_call and member.kind != "func":
             return NO  # uma variável não pode ser chamada, nem quando guarda um `Callable`
         if use.owner_kind == "text":
@@ -261,9 +261,11 @@ class Usage:
                 around = around.outer
             return NO
         if use.owner_kind == "self":
-            return YES if use.scope.extends(scope) else NO
+            return YES if use.scope is not None and use.scope.extends(scope) else NO
         if use.owner_kind == "super":
-            return YES if use.scope is not scope and use.scope.extends(scope) else NO
+            if use.scope is None or use.scope is scope:
+                return NO
+            return YES if use.scope.extends(scope) else NO
 
         type_name = use.owner
         if use.owner_kind == "variable":

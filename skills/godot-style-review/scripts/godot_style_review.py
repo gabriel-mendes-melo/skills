@@ -76,8 +76,10 @@ if sys.version_info < (3, 11):
 
 import argparse
 import contextlib
+import io
 import traceback
 from pathlib import Path
+from typing import NoReturn
 
 # Sem isso, os imports abaixo criariam pastas `__pycache__` na skill.
 sys.dont_write_bytecode = True
@@ -100,7 +102,8 @@ from saved_review import (
 
 def main() -> int:
     for stream in (sys.stdout, sys.stderr):
-        stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     saved_config = ""
     try:
         arguments = read_arguments()
@@ -128,7 +131,7 @@ def main() -> int:
 
 
 class ArgumentParser(argparse.ArgumentParser):
-    def error(self, message: str) -> None:
+    def error(self, message: str) -> NoReturn:
         raise CheckError(
             f"não entendi os parâmetros ({message})",
             "use só `--config nome=valor` ou `--config-only nome=valor`, como em "
@@ -180,7 +183,7 @@ def change_config(root: Path, changes: list[str]) -> tuple[Config, str]:
         config.apply()
         if config.changes() == before:
             return config, ""
-        if config.values[BASE] != before.get(BASE, ""):
+        if config.base() != before.get(BASE, ""):
             find_starting_point(Repository(root), config)  # para com o erro se ela não existir
         write_config(root, config)
     link = markdown_link(FILE_NAME, (root / FILE_NAME).as_posix())
@@ -237,7 +240,7 @@ def check_branch(repository: Repository, config: Config) -> tuple[list[Result], 
 
 
 def find_starting_point(repository: Repository, config: Config) -> str:
-    return repository.starting_point(config.values[BASE] or repository.default_base())
+    return repository.starting_point(config.base() or repository.default_base())
 
 
 if __name__ == "__main__":

@@ -235,8 +235,8 @@ class Script:
             if token.kind == "newline":
                 if not context.brackets:
                     self._finish(context)
-                elif self._opens_lambda_block(context, code, index):
-                    header = self._lambda_start(context).line
+                elif start := self._opened_lambda(context, code, index):
+                    header = start.line
                     contexts.append(_Context(context.current, header, self.indent_width(header)))
                 continue
 
@@ -249,9 +249,8 @@ class Script:
                 self.semicolons.append(token)
                 self._finish(context)
                 continue
-            if context.current is None:
-                self._start(context, token)
-            context.current.tokens.append(token)
+            current = context.current or self._start(context, token)
+            current.tokens.append(token)
             if token.kind == "op" and token.text in OPENERS:
                 context.brackets.append(token)
             elif token.kind == "op" and token.text in VALUE_ENDINGS:
@@ -268,7 +267,7 @@ class Script:
                 raise CheckError(f"linha {opener.line}: `{opener.text}` sem fechamento", "feche-o")
             self._finish(context)
 
-    def _start(self, context: _Context, token: Token) -> None:
+    def _start(self, context: _Context, token: Token) -> Statement:
         indent = self.indent_width(token.line)
         if not context.blocks:
             context.blocks = [(indent, context.owner)]
@@ -287,6 +286,7 @@ class Script:
         statement = Statement(parent, base_line)
         (parent.children if parent else self.root).append(statement)
         context.current = statement
+        return statement
 
     @staticmethod
     def _finish(context: _Context) -> None:
@@ -295,14 +295,10 @@ class Script:
             context.current = None
 
     @staticmethod
-    def _opens_lambda_block(context: _Context, code: list[Token], index: int) -> bool:
+    def _opened_lambda(context: _Context, code: list[Token], index: int) -> Token | None:
+        """O `func` da lambda que abre um bloco nesta quebra de linha: o do último `:` lido."""
         if index == 0 or code[index - 1].text != ":" or context.current is None:
-            return False
-        return Script._lambda_start(context) is not None
-
-    @staticmethod
-    def _lambda_start(context: _Context) -> Token | None:
-        """Acha o `func` cujo cabeçalho termina no último `:` lido."""
+            return None
         depth = 0
         for token in reversed(context.current.tokens[:-1]):
             if token.kind == "op" and token.text in VALUE_ENDINGS:
@@ -523,6 +519,11 @@ class Declaration:
     @property
     def line(self) -> int:
         return self.name.line if self.name else self.statement.line
+
+    @property
+    def name_text(self) -> str:
+        """O nome, ou vazio se a declaração não tiver um."""
+        return self.name.text if self.name else ""
 
     @property
     def is_export(self) -> bool:

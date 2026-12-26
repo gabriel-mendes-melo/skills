@@ -65,9 +65,9 @@ def _group_of(member: Declaration, scope: ClassScope) -> str:
             return "export"
         if member.is_onready:
             return "onready"
-        return "private_var" if member.name.text.startswith("_") else "public_var"
+        return "private_var" if member.name_text.startswith("_") else "public_var"
     if member.kind == "func":
-        name = member.name.text
+        name = member.name_text
         if name in ("_init", "_ready"):
             return name.lstrip("_")
         if is_engine_method(name, scope.engine_class):
@@ -84,7 +84,7 @@ def _check_public_first(scope: ClassScope, findings: Findings) -> None:
     for member in scope.members:
         if member.kind not in ("var", "func") or member.name is None:
             continue
-        name = member.name.text
+        name = member.name_text
         if name == "_static_init":
             continue
         if member.is_static:
@@ -137,7 +137,7 @@ class _OrderChecker:
         for member in self.members:
             if member.name is None and member.kind != "enum":
                 continue
-            name = member.name.text if member.name else "enum"
+            name = member.name_text if member.name else "enum"
             if member.kind == "class":
                 self.first_class = self.first_class or name
                 continue

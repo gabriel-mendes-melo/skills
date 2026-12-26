@@ -9,6 +9,7 @@ import contextlib
 import hashlib
 import json
 import os
+import sys
 import tempfile
 from collections.abc import Iterator
 from pathlib import Path
@@ -16,7 +17,7 @@ from pathlib import Path
 from findings import CheckError, RuleList
 from rule_index import CUSTOM_RULES, ENTRIES, OFFICIAL_STYLE_GUIDE
 
-if os.name == "nt":
+if sys.platform == "win32":
     import msvcrt
 else:
     import fcntl
@@ -82,7 +83,7 @@ class Config:
     def apply(self) -> None:
         """Liga e desliga as regras do índice para esta execução."""
         for name, entry in ENTRIES.items():
-            entry.enabled = self.values[name]
+            entry.enabled = bool(self.values[name])
         if not any(rules.has_enabled_rules() for rules in self.rule_lists()):
             raise CheckError(
                 "nenhuma regra ligada", "ligue alguma, como em `--config official-style-guide=on`"
@@ -91,6 +92,14 @@ class Config:
     def rule_lists(self) -> list[RuleList]:
         """Os grupos de regras ligados."""
         return [rules for name, rules in GROUPS.items() if self.values[name]]
+
+    def limit(self, name: str) -> int:
+        """O valor de um dos `LIMITS`."""
+        return int(self.values[name])
+
+    def base(self) -> str:
+        """A branch de comparação, ou vazio se for a padrão do remoto."""
+        return str(self.values[BASE])
 
     def text(self) -> str:
         """A configuração inteira, em markdown."""
@@ -183,24 +192,24 @@ def config_lock(root: Path) -> Iterator[None]:
 
 
 def _lock(descriptor: int) -> None:
-    if os.name != "nt":
+    if sys.platform == "win32":
+        try:
+            os.lseek(descriptor, 0, os.SEEK_SET)
+            msvcrt.locking(descriptor, msvcrt.LK_LOCK, 1)  # espera até 10 segundos
+        except OSError:
+            raise CheckError(
+                "outra execução está mudando a configuração do projeto", "rode de novo"
+            ) from None
+    else:
         fcntl.flock(descriptor, fcntl.LOCK_EX)
-        return
-    try:
-        os.lseek(descriptor, 0, os.SEEK_SET)
-        msvcrt.locking(descriptor, msvcrt.LK_LOCK, 1)  # espera até 10 segundos
-    except OSError:
-        raise CheckError(
-            "outra execução está mudando a configuração do projeto", "rode de novo"
-        ) from None
 
 
 def _unlock(descriptor: int) -> None:
-    if os.name != "nt":
+    if sys.platform == "win32":
+        os.lseek(descriptor, 0, os.SEEK_SET)
+        msvcrt.locking(descriptor, msvcrt.LK_UNLCK, 1)
+    else:
         fcntl.flock(descriptor, fcntl.LOCK_UN)
-        return
-    os.lseek(descriptor, 0, os.SEEK_SET)
-    msvcrt.locking(descriptor, msvcrt.LK_UNLCK, 1)
 
 
 def write_config(root: Path, config: Config) -> None:

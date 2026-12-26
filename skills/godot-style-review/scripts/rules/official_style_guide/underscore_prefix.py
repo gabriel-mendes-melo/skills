@@ -19,7 +19,7 @@ def check(file: SourceFile, findings: Findings) -> None:
         for member in scope.members:
             if member.kind not in ("var", "func") or member.name is None:
                 continue
-            if member.name.text.startswith("_"):
+            if member.name_text.startswith("_"):
                 continue
             if member.kind == "func" and _is_abstract(member):
                 _check_virtual(scope, member, findings)
@@ -32,7 +32,7 @@ def _is_abstract(member: Declaration) -> bool:
 
 
 def _check_virtual(scope: ClassScope, member: Declaration, findings: Findings) -> None:
-    name = member.name.text
+    name = member.name_text
     if not member.is_static and name not in scope.inherited:
         message = f"`{name}` deve ser sobrescrito, mas não tem `_` no começo do nome"
         findings.required(VIRTUAL_NAME, member.line, message, f"renomeie para `_{name}`")
@@ -41,7 +41,7 @@ def _check_virtual(scope: ClassScope, member: Declaration, findings: Findings) -
 def _check_private(
     file: SourceFile, scope: ClassScope, member: Declaration, findings: Findings
 ) -> None:
-    name = member.name.text
+    name = member.name_text
     if name in scope.inherited:
         return  # o nome é o da classe mãe
     if file.project.is_used_outside(name, file.path):
