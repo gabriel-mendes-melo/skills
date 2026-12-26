@@ -12,7 +12,6 @@ O que muda em cada versão do plugin `gabriel-mendes-skills`. O que houve antes 
 ### Mudado
 - A `private-name` vem desligada. Para ligar, use `--config private-name=on`.
 - A `ambiguous-type` passa a ser uma recomendação. A `unclear-type` também, quando a resposta à pergunta é "não".
-- A `dead-code` só recomenda apagar o que não tem `_` no começo do nome.
 - Uma lista final com mais de 30 itens aparece resumida na conversa. A lista inteira fica no arquivo.
 - A skill também aceita o Python disponível como `python3`.
 

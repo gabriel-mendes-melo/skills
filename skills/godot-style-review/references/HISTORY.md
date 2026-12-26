@@ -2,9 +2,6 @@
 
 Cada regra é um arquivo da pasta [rules/custom_rules](../scripts/rules/custom_rules). Cada mudança numa regra ganha uma entrada aqui.
 
-### 26-12-2026 — A `dead-code` só recomenda apagar o que é público (1.7.0)
-Uma função, variável ou constante sem `_` no começo do nome pode só não ter uso ainda. Ela passa de `obrigatório` para `recomendado`, e a solução diz para apagá-la se ela não for ter uso. Um `não` a uma pergunta sobre ela também vira `recomendado`. As variáveis locais e os nomes com `_` continuam `obrigatório`.
-
 ### 24-12-2026 — A `dead-code` não manda mais apagar o que pode ser do Godot (1.6.0)
 - Quando não dá para saber de que classe o código vem, a pergunta sobre os usos duvidosos também diz que o método pode ser do Godot. Antes, um `não` mandava apagar o método.
 - A lista de métodos do Godot, nesse caso, passa a ter os de todas as classes da tabela.
