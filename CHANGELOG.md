@@ -5,7 +5,7 @@ O que muda em cada versão do plugin `gabriel-mendes-skills`. A numeração reco
 ## 0.1.2
 
 ### Corrigido
-- Num projeto fora de um repositório git, a `godot-style-review` diz isso e como resolver. Antes, dizia que não encontrou a branch padrão do remoto.
+- Quando o git não consegue abrir o repositório, a `godot-style-review` mostra o erro dele. Antes, dizia que não encontrou a branch padrão do remoto.
 
 ## 0.1.1
 
