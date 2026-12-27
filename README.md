@@ -67,7 +67,7 @@ Uma versão nova só chega quando o campo `version` do `.claude-plugin/plugin.js
 ## Manutenção
 
 - **Testar antes de publicar:** rode `claude --plugin-dir C:\caminho\para\skills` e use a skill normalmente.
-- **Publicar uma mudança:** aumente o `version` do `.claude-plugin/plugin.json` e descreva a mudança no [CHANGELOG.md](CHANGELOG.md). Depois do merge na `main`, crie a tag da versão, como `v0.1.0`.
+- **Publicar uma mudança:** aumente o `version` do `.claude-plugin/plugin.json` e descreva a mudança no [CHANGELOG.md](CHANGELOG.md).
 - **Mudar um script da `godot-style-review`:** rode `python -B -m unittest discover -s tests` na pasta da skill. O GitHub também os roda, no Windows e no Linux, a cada push.
 - **Nova versão do style guide na `godot-style-review`:** siga o [UPDATING.md](skills/godot-style-review/references/UPDATING.md).
 

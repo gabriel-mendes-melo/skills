@@ -2,6 +2,11 @@
 
 O que muda em cada versão do plugin `gabriel-mendes-skills`. A numeração recomeçou na 0.1.0, que antes se chamava 1.7.0 e veio depois da 1.6.0. Das versões anteriores a ela, só estão aqui as mudanças das regras personalizadas. O resto está nos commits.
 
+## 0.1.1
+
+### Interno
+- O fluxo de trabalho do repositório está no `AGENTS.md`.
+
 ## 0.1.0
 
 ### Corrigido
