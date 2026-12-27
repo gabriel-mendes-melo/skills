@@ -2,6 +2,14 @@
 
 O que muda em cada versão do plugin `gabriel-mendes-skills`. A numeração recomeçou na 0.1.0, que antes se chamava 1.7.0 e veio depois da 1.6.0. Das versões anteriores a ela, só estão aqui as mudanças das regras personalizadas. O resto está nos commits.
 
+## 0.2.1
+
+### Corrigido
+- `local-variable`: seguir a solução podia fazer a próxima revisão acusar outra variável. Agora ela diz a ordem das que descem para o mesmo lugar e quais outras descem junto.
+
+### Interno
+- O README diz que problemas com nomes em outros alfabetos são corrigidos quando alguém os relata.
+
 ## 0.2.0
 
 ### Novo
