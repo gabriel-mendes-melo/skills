@@ -5,7 +5,16 @@ from __future__ import annotations
 import re
 
 from findings import CheckError, Findings, Rule
-from parser import ASSIGNMENTS, KEYWORDS, Script, Token, tokenize
+from parser import (
+    ASSIGNMENTS,
+    KEYWORDS,
+    OPENERS,
+    VALUE_ENDINGS,
+    Script,
+    Token,
+    depth_zero_indexes,
+    tokenize,
+)
 from rules.official_style_guide.line_length import SOFT_LIMIT
 from rules.utils.source_file import SourceFile
 
@@ -28,6 +37,7 @@ COMMENT_CONTENT = Rule(
 def check(file: SourceFile, findings: Findings) -> None:
     unclear: list[Token] = []  # podem ser texto ou código desativado
     spaced_regions = _spaced_region_lines(file.script)
+    multiline_code = _multiline_code_lines(file.script)
     for token in file.script.comments:
         if re.match(r"#(region|endregion)\b", token.text):
             continue
@@ -40,10 +50,10 @@ def check(file: SourceFile, findings: Findings) -> None:
                 message = "falta um espaço depois do `##`"
                 solution = "ponha um espaço depois do `##`"
                 findings.required(COMMENT_SPACE, token.line, message, solution)
-        elif _is_unclear(token.text[1:]):
+        elif token.line in multiline_code or _is_unclear(token.text[1:]):
             unclear.append(token)
     for block in _consecutive(unclear):
-        _check_content(file, block, findings)
+        _check_content(file, block, multiline_code, findings)
 
 
 def _check_inline(file: SourceFile, token: Token, findings: Findings) -> None:
@@ -94,14 +104,49 @@ def _spaced_region_lines(script: Script) -> set[int]:
     return lines
 
 
-def _check_content(file: SourceFile, block: list[Token], findings: Findings) -> None:
+def _multiline_code_lines(script: Script) -> set[int]:
+    """As linhas de comentário, com espaço depois do `#`, que juntas podem ser uma instrução.
+
+    Como numa chamada de várias linhas, em que nenhuma linha sozinha parece código.
+    """
+    lines: set[int] = set()
+    spaced = [
+        token
+        for token in script.comments
+        if script.first_on_line[token.line] is token and re.match(r"#(\s|$)", token.text)
+    ]
+    for block in _consecutive(spaced):
+        start, depth = 0, 0
+        for i, token in enumerate(block):
+            try:
+                content = tokenize(token.text[1:])
+            except CheckError:
+                start, depth = i + 1, 0
+                continue
+            depth += sum(t.kind == "op" and t.text in OPENERS for t in content)
+            depth -= sum(t.kind == "op" and t.text in VALUE_ENDINGS for t in content)
+            if depth > 0:
+                continue
+            joined = " ".join(t.text[1:].strip() for t in block[start : i + 1])
+            if i > start and depth == 0 and _may_be_code(joined) and _may_be_statement(joined):
+                lines.update(t.line for t in block[start : i + 1])
+            start, depth = i + 1, 0
+    return lines
+
+
+def _check_content(
+    file: SourceFile, block: list[Token], multiline_code: set[int], findings: Findings
+) -> None:
     """Confere um bloco de comentários. Só pergunta quando não dá para saber se é código."""
     first, last = block[0], block[-1]
     span = (first.line, last.line)
     where = f", até a linha {last.line}," if last is not first else ""
     comment = f"`{first.text[:40]}`{where}"
     if first.text[1:2] == " ":
-        if not any(_may_be_statement(token.text[1:].strip()) for token in block):
+        if not any(
+            token.line in multiline_code or _may_be_statement(token.text[1:].strip())
+            for token in block
+        ):
             return
         question = f"{comment} é um texto, e não código desativado?"
         problem = f"{comment} é código desativado com espaço depois do `#`"
@@ -145,7 +190,10 @@ SIMPLE_STATEMENTS = set(
 
 def _may_be_statement(comment: str) -> bool:
     """Falso para o que, como código, não faria nada, como `player is dead`."""
-    return _kind(comment) == CODE or comment.split()[0] in SIMPLE_STATEMENTS
+    if _kind(comment) == CODE or comment.split()[0] in SIMPLE_STATEMENTS:
+        return True
+    # Uma anotação, como `@export var a: int`, ou uma declaração, como `static var a: int`.
+    return re.match(r"@\w|static\s+(var|func)\b", comment) is not None
 
 
 def _kind(comment: str) -> str:
@@ -162,16 +210,29 @@ def _kind(comment: str) -> str:
     if words[0] and (len(tokens) == 1 or (len(tokens) == 2 and last.text in (".", ":", "!"))):
         return NAME
     calls = any(
-        word and right.text == "(" and left.end_col == right.col
+        (word or left.text in ("get", "set", "super"))
+        and right.text == "("
+        and left.end_col == right.col
         for word, left, right in zip(words, tokens, tokens[1:])
     )
     is_code = (
         (calls and last.text == ")")
         or any(token.text in ASSIGNMENTS for token in tokens)
         or (first.text in KEYWORDS and last.text == ":")
+        or (first.text in KEYWORDS and _has_statement_after_colon(tokens))
         or (len(tokens) == 1 and first.text in ("pass", "break", "continue", "return"))
     )
     return CODE if is_code else UNKNOWN
+
+
+def _has_statement_after_colon(tokens: list[Token]) -> bool:
+    """Diz se há uma instrução depois do `:`, como em `if is_dead: return`."""
+    return any(
+        tokens[i].text == ":"
+        and i + 1 < len(tokens)
+        and _may_be_statement(" ".join(token.text for token in tokens[i + 1 :]))
+        for i in depth_zero_indexes(tokens, 0, len(tokens))
+    )
 
 
 def _consecutive(comments: list[Token]) -> list[list[Token]]:

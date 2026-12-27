@@ -35,6 +35,65 @@ class VariablesTest(RuleTestCase):
             self.assert_found(rule, unclear, (1, REVIEW))
         self.assert_found(rule, constant, (1, REVIEW), others={"b.tres": 'a = 1\n'})
 
+    def test_member_variable_that_the_method_resets(self):
+        rule = "member-variable"
+        for start, reset in (
+            ("var a = 0", "a = 0"),
+            ("var a = 5", "a = 5"),
+            ("var a", "a = null"),
+            ("var a: Array", "a = []"),
+            ("var a: Array", "a.clear()"),
+            ("var a: Array", "self.a.clear()"),
+            ("var a: Vector2", "a = Vector2.ZERO"),
+        ):
+            code = f"{start}\n\n\n" + in_function("a += b", "print(a)", reset)
+            self.assert_found(rule, code, (1, REVIEW))
+        for lines in (
+            ["a += 1"],
+            ["a += 1", "a = 7"],
+            ["a += 1", "if a > 3:", "\ta = 0"],
+            ["a += 1", "a = 0", "a += b"],
+        ):
+            self.assert_found(rule, "var a = 0\n\n\n" + in_function(*lines))
+
+    def test_local_variables_in_a_property(self):
+        rule = "local-variable"
+        setter = "\tset(value):\n\t\tvar b = 1\n{}\t\tc(b)\n"
+        code = f"var a:\n{setter}\tget:\n\t\tvar d = e()\n{{}}\t\treturn d\n"
+        self.assert_found(rule, code.format("\t\tf()\n", ""), (3, REQUIRED))
+        self.assert_found(rule, code.format("", "\t\tf()\n"), (6, REVIEW))
+        self.assert_found(rule, code.format("", ""))
+
+    def test_local_variables_in_a_match(self):
+        rule = "local-variable"
+        one = ["var a := 3", "match b:", "\t1:", "\t\tfoo()", "\t2:", "\t\tbar(a)"]
+        self.assert_found(rule, in_function(*one), (2, REQUIRED))
+        self.assert_found(rule, in_function(*one, "\t3:", "\t\tbar(a)"))
+        self.assert_found(rule, in_function(*one, "print(a)"))
+        self.assert_found(rule, in_function("var a := 3", "match a:", "\t1:", "\t\tfoo()"))
+        guard = ["var a := 3", "match b:", "\t1 when a > 2:", "\t\tfoo()"]
+        self.assert_found(rule, in_function(*guard))
+
+    def test_local_variables_with_only_declarations_between(self):
+        rule = "local-variable"
+        self.assert_found(rule, in_function("var a = 1", "var b = 2", "print(a + b)"))
+        for value, level in (("1", REQUIRED), ("c()", REVIEW)):
+            lines = [f"var a = {value}", "var b = 2", "var d = b", "print(a + d)"]
+            self.assert_found(rule, in_function(*lines), (2, level))
+        loop = ["var a = 0", "var b = 0", "for i in 3:", "\tb += i", "\ta += b"]
+        self.assert_found(rule, in_function(*loop), (2, REQUIRED))
+
+    def test_following_the_solution_gives_no_other_result(self):
+        bonus = "var bonus: int = 3"
+        player = "var player = get_player()"
+        weapon = "var weapon = player.get_weapon()"
+        use = "print(weapon.damage + bonus)"
+        code = in_function(bonus, player, weapon, use)
+        found = [f for f in check(code) if f.rule.id == "local-variable"]
+        solution = "mova a declaração para logo depois da de `player`, na linha 3"
+        self.assertEqual([(2, solution)], [(f.line, f.solution) for f in found])
+        self.assert_found("local-variable", in_function(player, bonus, weapon, use))
+
     def test_local_variables(self):
         rule = "local-variable"
         for fixed in ("var a := 3", "var a: int", 'var a := ["b", -1, null]'):
@@ -56,6 +115,13 @@ class VariablesTest(RuleTestCase):
             repeated = f"var a: {name} = {name}.new()\n"
             self.assert_found("redundant-type", repeated, (1, REQUIRED))
         self.assert_found("ambiguous-type", "var a := script.new()\n", (1, REQUIRED))
+        # O tipo de uma comparação é bool, que não aparece.
+        for value in ("size as int > 5", "size as Array[int] == b", "size as int in b"):
+            self.assert_found("ambiguous-type", f"var a := {value}\n", (1, REQUIRED))
+        for value in ("size as int", "size as Array[int]", "size as A.B"):
+            self.assert_found("ambiguous-type", f"var a := {value}\n")
+            self.assert_found("unclear-type", f"var a := {value}\n")
+        self.assert_found("unclear-type", "var a := size as int + 1\n", (1, REVIEW))
         # O guia só fala de variáveis nesta regra.
         self.assert_found("ambiguous-type", "const A := 0\n")
         self.assert_found("ambiguous-type", "func _a(b := 0):\n\tfoo()\n")

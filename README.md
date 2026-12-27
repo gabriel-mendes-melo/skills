@@ -41,7 +41,9 @@ Para só gravar, sem revisar, use `--config-only`. Sem nenhum `nome=valor`, ele 
 | `custom-rules` | `on` ou `off`: conferir as regras que não estão no guia | `off` |
 | o nome de uma regra, como `quotes` | `on` ou `off`: conferir a regra, se o grupo dela estiver ligado | `on` |
 | `max-problems` | máximo de problemas mostrados | `100` |
-| `max-questions` | máximo de perguntas que a IA responde | `100` |
+| `max-questions` | máximo de perguntas que a IA responde, fora as dos dois limites abaixo | `100` |
+| `max-name-questions` | máximo de perguntas sobre nomes: se o sinal está no passado, se o enum está no singular e se as partes em maiúsculas são siglas | `300` |
+| `max-comment-questions` | máximo de perguntas sobre comentários colados numa função ou classe | `300` |
 | `max-in-chat` | máximo de itens da lista final na conversa. Com mais, aparece um resumo, e a lista inteira fica num arquivo | `30` |
 | `base` | a branch de comparação. Com `base=`, volta ao padrão | a branch padrão do remoto |
 

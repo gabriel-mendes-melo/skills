@@ -87,6 +87,8 @@ def _check_operators_and_commas(
             _check_operator(file, tokens, i, findings)
         if token.text == "," and token.kind == "op":
             _check_comma(file, tokens, i, findings)
+        if token.text == "." and token.kind == "op":
+            _check_dot(file, tokens, i, findings)
 
 
 def _tight_default_indexes(file: SourceFile, statement: Statement) -> set[int]:
@@ -154,6 +156,19 @@ def _check_comma(file: SourceFile, tokens: list[Token], i: int, findings: Findin
         action = "deixe um espaço depois da vírgula"
         solution = respaced(file, tokens, i - 1, i + 1, {i + 1: " "}, action)
         findings.required(COMMA_SPACES, comma.line, message, solution)
+
+
+def _check_dot(file: SourceFile, tokens: list[Token], i: int, findings: Findings) -> None:
+    """O ponto de `player.heal(5)`. Ele pode começar uma linha quebrada."""
+    if not 0 < i < len(tokens) - 1:
+        return
+    before, dot, after = tokens[i - 1 : i + 2]
+    if gap(before, dot) or gap(dot, after):
+        solution = action = "tire os espaços em volta do `.`"
+        if before.kind != "op":
+            solution = respaced(file, tokens, i - 1, i + 1, {i: "", i + 1: ""}, action)
+        message = f"há espaços em volta do `.` de `{after.text}`"
+        findings.required(EXTRA_SPACES, dot.line, message, solution)
 
 
 # Parênteses, colchetes e chaves
