@@ -33,6 +33,25 @@ class FormattingTest(RuleTestCase):
         self.assert_found(rule, "func f(\n\t\ta,\n):\n\tfoo()\n")
         self.assert_found(rule, "var a = [\n\t1,\n]\n")
 
+    def test_comma_after_a_lambda(self):
+        """Só corrigir o recuo da linha com a vírgula daria um código que o Godot não abre."""
+        for opener, closer, level in (("a(", ")", 3), ("var _v = [", "]", 2)):
+            indent = "\t" * level
+            body = f"func f():\n\t{opener}\n{indent}func():\n{indent}\tb()"
+            with self.subTest(opener=opener):
+                found = [
+                    finding
+                    for finding in check(f"{body}\n\t, 1{closer}\n")
+                    if finding.rule.id == "continuation-indentation"
+                ]
+                solution = (
+                    "passe a vírgula para o fim da linha de cima e deixe o resto da linha com "
+                    f"{level} níveis de indentação"
+                )
+                self.assertEqual([(5, solution)], [(f.line, f.solution) for f in found])
+                fixed = f"{body},\n{indent}1{closer}\n"
+                self.assert_found("continuation-indentation", fixed)
+
     def test_logical_sections(self):
         rule = "logical-sections"
         self.assert_found(rule, in_function(*["foo()"] * 4))

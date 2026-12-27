@@ -72,7 +72,14 @@ def _check_continuation_line(
     if level == base + extra or (closes and level == base):
         return
     message = f"a linha de continuação tem {_levels(level)} de indentação"
-    solution = f"deixe a linha com {_levels(base if closes else base + extra)} de indentação"
+    levels = _levels(base if closes else base + extra)
+    solution = f"deixe a linha com {levels} de indentação"
+    if token.text == ",":
+        # Depois de uma lambda, o Godot pode não abrir o arquivo só com o recuo corrigido.
+        solution = (
+            "passe a vírgula para o fim da linha de cima e deixe o resto da linha com "
+            f"{levels} de indentação"
+        )
     findings.required(CONTINUATION_INDENTATION, token.line, message, solution)
 
 
