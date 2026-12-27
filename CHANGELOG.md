@@ -8,6 +8,7 @@ O que muda em cada versão do plugin `gabriel-mendes-skills`. A numeração reco
 - `line-ending`: num arquivo que já tinha CRLF antes da branch, as linhas novas com CRLF podiam ficar sem resultado, e uma antiga podia ser acusada. Agora ela acusa cada linha com CR, em vez de só a primeira do arquivo.
 - `end-of-file`: se o arquivo já terminava com quebras de linha demais e a branch apagava algumas, o fim ainda errado podia ficar sem resultado. Agora ela acusa.
 - `continuation-indentation`: numa linha que começa com vírgula depois de uma lambda, seguir a solução podia dar um código que o Godot não abre. Agora ela manda passar a vírgula para o fim da linha de cima.
+- `one-statement`: um `if`, `for` ou `while` na mesma linha do `:` de uma lambda ficava sem resultado, e agora é acusado. Um `;` sobrando no fim da linha era acusado sem separar nada, e não é mais.
 
 ## 0.2.1
 

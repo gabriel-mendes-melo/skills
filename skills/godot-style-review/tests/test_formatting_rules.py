@@ -110,6 +110,19 @@ class FormattingTest(RuleTestCase):
         self.assert_found("one-statement", in_function("a.connect(func(): foo())"))
         self.assert_found("one-statement", in_function('a.connect(func(): foo(";")) # ;'))
 
+    def test_block_on_the_line_of_a_lambda(self):
+        rule = "one-statement"
+        for body in ("if b: foo()", "for i in b: foo()", "while b: foo()"):
+            self.assert_found(rule, in_function(f"a.connect(func(): {body})"), (2, REQUIRED))
+            self.assert_found(rule, in_function(f"var c = func(): {body}"), (2, REQUIRED))
+        self.assert_found(rule, in_function("a(func(): return 1 if b else 2)"))
+        self.assert_found(rule, in_function("a(func():", "\tif b:", "\t\tfoo()", ")"))
+
+    def test_semicolon_at_the_end_of_the_line(self):
+        rule = "one-statement"
+        self.assert_found(rule, in_function("a();", "b(); # c"))
+        self.assert_found(rule, in_function("a(); b();"), (2, REQUIRED))
+
     def test_wrapping(self):
         rule = "else-at-line-end"
         wrapped = "var a = (\n\t\t1 if b else\n\t\t2\n)\n"
