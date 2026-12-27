@@ -39,7 +39,7 @@ def _check_use(
     if any(statement is method.statement for statement, _ in uses):
         return  # usada na linha do `func`, onde uma variável local ainda não existe
     is_written = any(_is_write(statement, i) for statement, i in uses)
-    if is_written and _reads_first(uses, name):
+    if is_written and _reads_first(uses, name) and not _is_reset_at_end(member, method, uses):
         return  # o método lê o que a chamada anterior deixou
     question = f"o valor de `{name}` precisa sobreviver fora de `{user}`, o único método que a usa?"
     # A comparação é só pelo nome: em outro arquivo, ele pode ser de outra variável.
@@ -92,6 +92,33 @@ def _reads_first(uses: list[tuple[Statement, int]], name: str) -> bool:
     if not _is_write(statement, i) or statement.tokens[i + 1].text != "=":
         return True
     return any(other is statement for other, _ in uses[1:])
+
+
+def _is_reset_at_end(
+    member: Declaration, method: Declaration, uses: list[tuple[Statement, int]]
+) -> bool:
+    """Diz se, no fim, o método sempre volta a variável ao valor inicial ou a esvazia."""
+    statement, i = uses[-1]
+    if statement.parent is not method.statement:
+        return False  # num `if` ou num laço, pode não acontecer
+    texts = [token.text for token in statement.tokens]
+    if texts[:i] not in ([], ["self", "."]):
+        return False
+    if texts[i + 1 :] == [".", "clear", "(", ")"]:
+        return True
+    if texts[i + 1 : i + 2] != ["="]:
+        return False
+    tokens = member.statement.tokens
+    initial = read_variable(tokens, member.keyword_index + 1, len(tokens)).value
+    return texts[i + 2 :] == [token.text for token in initial] or _is_empty(texts[i + 2 :])
+
+
+def _is_empty(value: list[str]) -> bool:
+    """Diz se o valor é o de uma variável vazia, como `0`, `null`, `[]` ou `Vector2.ZERO`."""
+    text = "".join(value)
+    if text in ("null", "false", "[]", "{}") or re.fullmatch(r"[&^]?(\"\"|'')", text):
+        return True
+    return bool(re.fullmatch(r"0[0_]*(\.[0_]*)?|\.0+|[A-Z]\w*(\(\)|\.ZERO)", text))
 
 
 def _uses(file: SourceFile, user: Declaration, name: str) -> bool:

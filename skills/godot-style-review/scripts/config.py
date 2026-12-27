@@ -14,7 +14,13 @@ import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 
-from findings import CheckError, RuleList
+from findings import (
+    MAX_COMMENT_QUESTIONS,
+    MAX_NAME_QUESTIONS,
+    MAX_QUESTIONS,
+    CheckError,
+    RuleList,
+)
 from rule_index import CUSTOM_RULES, ENTRIES, OFFICIAL_STYLE_GUIDE
 
 if sys.platform == "win32":
@@ -28,10 +34,11 @@ GROUPS = {"official-style-guide": OFFICIAL_STYLE_GUIDE, "custom-rules": CUSTOM_R
 
 BASE = "base"  # vazia quando é a branch padrão do remoto
 MAX_PROBLEMS = "max-problems"  # máximo de `obrigatório` e `recomendado`, juntos
-MAX_QUESTIONS = "max-questions"  # máximo de `a revisar`
+# O máximo de `a revisar` de cada tipo: as perguntas sobre nomes, as sobre comentários e as outras.
+QUESTION_LIMITS = (MAX_QUESTIONS, MAX_NAME_QUESTIONS, MAX_COMMENT_QUESTIONS)
 # Uma lista final com mais itens que isto vira um resumo. Na conversa, o agente copiaria tudo.
 MAX_IN_CHAT = "max-in-chat"
-LIMITS = (MAX_PROBLEMS, MAX_QUESTIONS, MAX_IN_CHAT)
+LIMITS = (MAX_PROBLEMS, *QUESTION_LIMITS, MAX_IN_CHAT)
 
 # O que fazer quando o arquivo tem um erro.
 FILE_SOLUTION = "corrija-o ou apague-o para voltar ao padrão"
@@ -53,6 +60,8 @@ class Config:
             "custom-rules": False,
             MAX_PROBLEMS: 100,
             MAX_QUESTIONS: 100,
+            MAX_NAME_QUESTIONS: 300,
+            MAX_COMMENT_QUESTIONS: 300,
             MAX_IN_CHAT: 30,
             BASE: "",
             **{name: entry.enabled for name, entry in ENTRIES.items()},

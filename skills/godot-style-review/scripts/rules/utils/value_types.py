@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from parser import KEYWORDS, Token, depth_zero_indexes
+from parser import KEYWORDS, PRECEDENCE, Token, depth_zero_indexes, operator_at
 from rules.utils.name_format import CONSTANT_CASE
 
 BUILTIN_VALUE_TYPES = set(
@@ -48,12 +48,35 @@ def literal_type(value: list[Token]) -> str:
     return "bool" if text in ("true", "false") else ""
 
 
+def _type_end(value: list[Token], start: int) -> int:
+    """A posição depois do tipo que começa em `start`, como `int`, `A.B` ou `Array[int]`."""
+    end = start + 1
+    while end + 1 < len(value) and value[end].text == ".":
+        end += 2
+    if end < len(value) and value[end].text == "[":
+        closer = depth_zero_indexes(value, end, len(value))[1:2]
+        end = closer[0] + 1 if closer else len(value)
+    return end
+
+
 def written_type(value: list[Token]) -> tuple[str | None, bool, bool]:
     """O tipo escrito no valor, se há certeza sobre isso e se o valor é `Tipo.CONSTANTE`."""
     indexes = depth_zero_indexes(value, 0, len(value))
     casts = [i for i in indexes if value[i].text == "as" and value[i].kind == "name"]
     if casts:
-        return "".join(token.text for token in value[casts[-1] + 1 :]), True, False
+        end = _type_end(value, casts[-1] + 1)
+        if end == len(value):
+            return "".join(token.text for token in value[casts[-1] + 1 :]), True, False
+        # Como em `size as int > 5`: o tipo da conversão não é o do valor.
+        operators = [op for i in indexes if i >= end and (op := operator_at(value, i))]
+        has_ternary = any(op.precedence == PRECEDENCE["if"] for op in operators)
+        has_test = any(
+            PRECEDENCE["or"] <= op.precedence <= PRECEDENCE["=="]
+            or op.precedence == PRECEDENCE["is"]
+            for op in operators
+        )
+        if has_test and not has_ternary:
+            return None, all(token.text != "bool" for token in value), False
 
     size = 0
     while size < len(value) and value[size].kind == "name" and value[size].text not in KEYWORDS:

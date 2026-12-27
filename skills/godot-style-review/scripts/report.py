@@ -9,8 +9,11 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from urllib.parse import quote
 
-from config import MAX_IN_CHAT, MAX_PROBLEMS, MAX_QUESTIONS, Config
+from config import MAX_IN_CHAT, MAX_PROBLEMS, QUESTION_LIMITS, Config
 from findings import (
+    MAX_COMMENT_QUESTIONS,
+    MAX_NAME_QUESTIONS,
+    MAX_QUESTIONS,
     RECOMMENDED,
     REQUIRED,
     REVIEW,
@@ -30,6 +33,13 @@ MAX_EXCERPT_WIDTH = 200
 ANSWERS = ("sim", "não", "dúvida")
 LEVELS = (REQUIRED, RECOMMENDED, REVIEW)
 
+# O que cada limite de perguntas conta, no aviso de que ficaram algumas de fora.
+QUESTION_KINDS = {
+    MAX_QUESTIONS: "`a revisar`",
+    MAX_NAME_QUESTIONS: "`a revisar` sobre nomes",
+    MAX_COMMENT_QUESTIONS: "`a revisar` sobre comentários",
+}
+
 TITLES = {
     OFFICIAL_STYLE_GUIDE: "Style guide oficial do Godot",
     CUSTOM_RULES: "Regras personalizadas",
@@ -43,14 +53,19 @@ class Report:
         self.root = root
         self.config = config
         self.rule_lists = config.rule_lists()
-        max_problems, max_questions = config.limit(MAX_PROBLEMS), config.limit(MAX_QUESTIONS)
+        max_problems = config.limit(MAX_PROBLEMS)
         self.places = guide_places()
         unique = {self._result_text(result): result for result in results}.values()
         reviews = [result for result in unique if result[1].level == REVIEW]
         problems = _by_level([result for result in unique if result[1].level != REVIEW])
-        self.results = problems[:max_problems] + reviews[:max_questions]
         self.hidden_problems = problems[max_problems:]
-        self.hidden_questions = reviews[max_questions:]
+        self.hidden_questions: dict[str, list[Result]] = {}
+        for name in QUESTION_LIMITS:
+            same_limit = [x for x in reviews if x[1].rule.question_limit == name]
+            self.hidden_questions[name] = same_limit[config.limit(name) :]
+        hidden = {id(result) for results in self.hidden_questions.values() for result in results}
+        shown_reviews = [result for result in reviews if id(result) not in hidden]
+        self.results = problems[:max_problems] + shown_reviews
 
     def reviews(self) -> str:
         """Só os `a revisar`, depois das seções do guia de que eles precisam."""
@@ -125,7 +140,9 @@ class Report:
 
     def _no_results(self, rule_list: RuleList) -> str:
         """O texto de uma lista vazia. Os limites podem ter tirado tudo o que ela tinha."""
-        hidden = [*self.hidden_problems, *self.hidden_questions]
+        hidden = list(self.hidden_problems)
+        for results in self.hidden_questions.values():
+            hidden += results
         count = sum(finding.rule in rule_list.rules for _, finding in hidden)
         if count:
             return f"Nenhum resultado mostrado: {count} de fora pelos limites.\n\n"
@@ -206,9 +223,10 @@ class Report:
 
     def _warnings(self) -> str:
         text = ""
+        questions = [(self.hidden_questions[x], QUESTION_KINDS[x], x) for x in QUESTION_LIMITS]
         for results, what, name in (
             (self.hidden_problems, "`obrigatório` ou `recomendado`", MAX_PROBLEMS),
-            (self.hidden_questions, "`a revisar`", MAX_QUESTIONS),
+            *questions,
         ):
             hidden = len(results)
             if hidden:
@@ -217,7 +235,7 @@ class Report:
                     f"\naviso: o resultado não cobre o PR inteiro, porque há mais {hidden} {what}; "
                     f"para ver todos, use `--config {name}={total}`\n"
                 )
-        for name in (MAX_PROBLEMS, MAX_QUESTIONS):
+        for name in (MAX_PROBLEMS, *QUESTION_LIMITS):
             default = self.config.defaults[name]
             if self.config.limit(name) > int(default):
                 text += f"\naviso: com o {name} acima de {default}, a revisão pode ter mais erros\n"

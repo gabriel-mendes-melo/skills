@@ -47,10 +47,48 @@ class FormattingTest(RuleTestCase):
         inside = "func _a():\n\tb()\n\n\n\tc()\n"
         self.assert_found("blank-lines-inside", inside, (5, REQUIRED))
 
+    def test_blank_lines_after_the_first_comment(self):
+        for member in ("func _a():\n\tb()\n", "class A:\n\tvar b\n"):
+            for count in (1, 3):
+                code = "# c\n" + "\n" * count + member
+                self.assert_found("blank-lines", code, (count + 2, REQUIRED))
+            for start in ("", "\n", "# c\n", "# c\n\n\n", "# c\n\n\n# d\n"):
+                self.assert_found("blank-lines", start + member)
+            # As linhas em branco são exigidas acima do comentário colado.
+            self.assert_found("blank-lines", "# c\n\n# d\n" + member, (4, REQUIRED))
+        self.assert_found("blank-lines", "# c\n\nvar a\n")
+        inner = "class A:\n\t# c\n{}\tfunc b():\n\t\tc()\n"
+        self.assert_found("blank-lines", inner.format("\n"))
+        self.assert_found("blank-lines", inner.format("\n\n\n"), (6, REQUIRED))
+
+    def test_attached_comments(self):
+        rule = "attached-comment"
+        function = "func _a():\n\tb()\n"
+        self.assert_found(rule, "# c\n" + function, (1, REVIEW))
+        self.assert_found(rule, "## c\n## d\n# e\n" + function, (1, REVIEW))
+        self.assert_found(rule, "# c\n@abstract\nfunc _a()\n", (1, REVIEW))
+        self.assert_found(rule, "@abstract\n# c\nfunc _a()\n", (2, REVIEW))
+        self.assert_found(rule, "var a\n\n\n# c\n" + function, (4, REVIEW))
+        nested = "# c\nclass A:\n\t# d\n\tfunc b():\n\t\tc()\n"
+        self.assert_found(rule, nested, (1, REVIEW), (3, REVIEW))
+        self.assert_found(rule, "# c\n\n\n" + function)
+        self.assert_found(rule, "# c\nvar a\n")
+        self.assert_found(rule, function + "\t# c\n\n\nfunc _d():\n\tb()\n")
+        found = [f for f in check("# c\n" + function) if f.rule.id == rule]
+        self.assertEqual("este comentário é só sobre `_a`?", found[0].message)
+        # Acima do comentário, a exceção das classes internas continua.
+        inner = "class A:\n\tvar a\n{}\t# c\n\tfunc b():\n\t\tc()\n"
+        self.assert_found("blank-lines", inner.format("\n"))
+        self.assert_found("blank-lines", inner.format(""), (4, REQUIRED))
+        self.assert_found("blank-lines", "var a\n\n# c\n" + function, (4, REQUIRED))
+
     def test_one_statement_per_line(self):
         self.assert_found("one-statement", in_function("a(); b()"), (2, REQUIRED))
+        for code in ("a.connect(func(): foo(); bar())", "a([func(): foo(); bar()])"):
+            self.assert_found("one-statement", in_function(code), (2, REQUIRED))
         # O guia não fala de lambda.
         self.assert_found("one-statement", in_function("a.connect(func(): foo())"))
+        self.assert_found("one-statement", in_function('a.connect(func(): foo(";")) # ;'))
 
     def test_wrapping(self):
         rule = "else-at-line-end"
@@ -67,6 +105,53 @@ class FormattingTest(RuleTestCase):
             self.assert_found(rule, f"var a = {needed}\n")
         for extra in ("~(a)", "-(a ** b)", "-(3)"):
             self.assert_found(rule, f"var a = {extra}\n", (1, REQUIRED))
+
+    def test_parentheses_with_lambda(self):
+        rule = "parentheses"
+        condition = "if (items.any(func(x): return x > 0)):"
+        self.assert_found(rule, in_function(condition, "\tfoo()"), (2, REQUIRED))
+        for extra in ("a((func(): b()), 1)", "var a = (func(): b())"):
+            self.assert_found(rule, in_function(extra), (2, REQUIRED))
+        for needed in (
+            "(func(): foo()).call()",
+            "var a = (func(): b()) if c else d",
+            "var a = (func(): b()); c()",
+        ):
+            self.assert_found(rule, in_function(needed))
+
+    def test_multiline_parentheses(self):
+        rule = "parentheses"
+        call = in_function("if (is_near(", "\t\ta,", "\t\tb", ")):", "\tfoo()")
+        self.assert_found(rule, call, (2, REQUIRED))
+        for extra in (
+            "((\n\t\tb\n\t\tand c\n))",
+            "[\n\t(b\n\t+ c),\n]",
+            "(func():\n\t\treturn b\n)",
+            '("""b\nc""")',
+        ):
+            code = f"var a = {extra}\n"
+            self.assert_found(rule, code, (2 if extra[0] == "[" else 1, REQUIRED))
+        for needed in (
+            "(\n\t\tb\n\t\tand c\n)",
+            "(\n\t\tb(c)\n)",
+            "(b(\n\t\tc,\n) + d) * 2",
+            "(func():\n\t\treturn b\n).call()",
+            "b(func(): return (c\n\t\t+ d), e)",
+            "(b \\\n\t\t+ c)",
+        ):
+            self.assert_found(rule, f"var a = {needed}\n")
+
+    def test_parentheses_in_a_ternary(self):
+        rule = "parentheses"
+        for extra in ("1 if a else (2 if b else 3)", "1 if a else (2 if b or c else 3)"):
+            self.assert_found(rule, f"var x = {extra}\n", (1, REQUIRED))
+        for needed in (
+            "(1 if a else 2) if b else 3",
+            "1 if a else (2 if b else 3) if c else 4",
+            "1 if a else (2 if b else 3) + 1",
+            "1 if a else (b or c)",
+        ):
+            self.assert_found(rule, f"var x = {needed}\n")
 
     def test_comments(self):
         self.assert_found("inline-comment", "a() # " + "x" * 73 + "\n")
@@ -95,6 +180,26 @@ class FormattingTest(RuleTestCase):
             self.assert_found(rule, f"#{code}\n", (1, REVIEW))
         self.assert_found(rule, "#This moves the player.\n#Always.\n", (1, REQUIRED))
         self.assert_found(rule, "#TODO\n", (1, REVIEW))
+        for code in (
+            "@export var a: int",
+            "@onready var a: Node",
+            "@tool",
+            "static var a: int",
+            "super()",
+            "if is_dead: return",
+            "else: return",
+            "foo(\n# \ta,\n# \tb\n# )",
+            "return a.b(\n# \tc,\n# ).d()",
+        ):
+            self.assert_found(rule, f"# {code}\n", (1, REVIEW))
+        for text in (
+            "if possible: do it",
+            "static analysis",
+            "Health (current,\n# maximum)",
+            "Moves it (see\n# the docs).",
+        ):
+            self.assert_found(rule, f"# {text}\n")
+        self.assert_found(rule, "#super()\n")
         # Um texto dentro de código desativado não é um comentário.
         self.assert_found(rule, '#var a = """\n#some long text\n#"""\n', (1, REVIEW))
 
@@ -123,6 +228,19 @@ class FormattingTest(RuleTestCase):
             self.assert_found("dict-colon-spaces", f"var a = {value}\n", (1, RECOMMENDED))
         self.assert_found("dict-colon-spaces", 'var a = { "a": 1 }\n')
         self.assert_found("dict-colon-spaces", 'var a = {\n\t"a":\n\t\t\t1,\n}\n')
+
+    def test_spaces_around_the_dot(self):
+        rule = "extra-spaces"
+        for code in ("player . heal(5)", "my_dict .key = 5", "a. b()", "a(). b()"):
+            self.assert_found(rule, in_function(code), (2, REQUIRED))
+        self.assert_found(rule, "var a = (\n\t\tb\n\t\t. c()\n)\n", (3, REQUIRED))
+        for value in ("b.c(5)", "(\n\t\tb\n\t\t.c()\n)", "b \\\n\t\t.c()", "(\n\t\tb.\n\t\tc()\n)"):
+            self.assert_found(rule, f"var a = {value}\n")
+
+    def test_missing_comma_in_a_list_closed_on_the_same_line(self):
+        rule = "missing-comma"
+        self.assert_found(rule, 'var a = [1, {\n\t"b": 1,\n}]\n')
+        self.assert_found(rule, 'var a = [1, {\n\t"b": 1\n}]\n', (2, REQUIRED))
 
     def test_vertical_alignment(self):
         rule = "vertical-alignment"
@@ -169,6 +287,7 @@ class SolutionTest(AllRulesTestCase):
             ("operator-spaces", "var a = b+-1\n", "`b + -1`"),
             ("comma-spaces", "var a = [1,2]\n", "`1, 2`"),
             ("array-spaces", "var a = [ 4, 5 ]\n", "`[4, 5]`"),
+            ("extra-spaces", in_function("player . heal(5)"), "`player.heal`"),
             ("dict-spaces", 'var a = {"b": 1}\n', '`{ "b": 1 }`'),
             ("extra-spaces", in_function("foo ( a , b )"), "`foo(a, b)`"),
             ("type-spaces", "var a:int\n", "`a: int`"),

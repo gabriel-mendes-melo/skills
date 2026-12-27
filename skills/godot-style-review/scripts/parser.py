@@ -192,7 +192,7 @@ class Script:
         self.tokens = tokenize(text)
         self.comments = [token for token in self.tokens if token.kind == "comment"]
         self.continuations = [token for token in self.tokens if token.kind == "continuation"]
-        self.semicolons: list[Token] = []
+        self.semicolons: list[Token] = []  # também os de uma lambda dentro de parênteses
         self.first_on_line: dict[int, Token] = {}
         self.string_lines: set[int] = set()  # linhas que começam no meio de um texto
         for token in self.tokens:
@@ -245,10 +245,11 @@ class Script:
                 contexts.pop()
                 context = contexts[-1]
 
-            if token.text == ";" and not context.brackets:
+            if token.text == ";":
                 self.semicolons.append(token)
-                self._finish(context)
-                continue
+                if not context.brackets:
+                    self._finish(context)
+                    continue
             current = context.current or self._start(context, token)
             current.tokens.append(token)
             if token.kind == "op" and token.text in OPENERS:

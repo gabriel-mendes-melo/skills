@@ -26,6 +26,12 @@ RECOMMENDED = "recomendado"
 REVIEW = "a revisar"
 
 
+# Os limites de perguntas da configuração. Cada regra conta para um deles.
+MAX_QUESTIONS = "max-questions"
+MAX_NAME_QUESTIONS = "max-name-questions"
+MAX_COMMENT_QUESTIONS = "max-comment-questions"
+
+
 @dataclass(frozen=True, order=True)
 class Place:
     """Um trecho de um arquivo do projeto, da primeira à última linha."""
@@ -44,6 +50,7 @@ class Rule:
     # Trecho do guia que dá a regra ou, se ele só mostra a forma, o exemplo dela. O script procura o
     # trecho no arquivo do guia para mostrar a linha. Se ele se repete, vale a primeira.
     quote: str = ""
+    question_limit: str = MAX_QUESTIONS  # o limite em que as perguntas da regra contam
 
 
 @dataclass
