@@ -1,8 +1,8 @@
 # Mudanças
 
-O que muda em cada versão do plugin `gabriel-mendes-skills`. O que houve antes da 1.7.0 está nos commits. O histórico de cada regra personalizada está no [HISTORY.md](skills/godot-style-review/references/HISTORY.md).
+O que muda em cada versão do plugin `gabriel-mendes-skills`. A numeração recomeçou na 0.1.0, que antes se chamava 1.7.0. O que houve nas versões anteriores, até a 1.6.0, está nos commits. O histórico de cada regra personalizada está no [HISTORY.md](skills/godot-style-review/references/HISTORY.md).
 
-## 1.7.0
+## 0.1.0
 
 ### Corrigido
 - No Windows, um arquivo com CRLF na pasta e LF no repositório não faz mais a revisão acusar código antigo. A `line-ending` só acusa o CRLF que o git guardaria no commit.
