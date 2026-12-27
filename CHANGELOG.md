@@ -2,6 +2,16 @@
 
 O que muda em cada versão do plugin `gabriel-mendes-skills`. A numeração recomeçou na 0.1.0, que antes se chamava 1.7.0 e veio depois da 1.6.0. Das versões anteriores a ela, só estão aqui as mudanças das regras personalizadas. O resto está nos commits.
 
+## 0.1.2
+
+### Corrigido
+- Quando o git, o Python ou o sistema dá um erro, a `godot-style-review` mostra esse erro. Antes, em alguns casos, ela o escondia e dizia outra coisa, como que não encontrou a branch.
+- Quando a branch não tem commits em comum com a de comparação, a mensagem diz o que fazer num clone raso.
+
+### Interno
+- Saíram três repetições da `godot-style-review`: a versão do Python nas instruções, o comando que define a branch padrão e a mensagem sobre a pasta temporária.
+- Os testes não rodam mais duas vezes a cada push num PR.
+
 ## 0.1.1
 
 ### Interno

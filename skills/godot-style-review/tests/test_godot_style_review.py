@@ -343,7 +343,9 @@ class BranchTest(GitTestCase):
             with self.subTest(path=path):
                 result = self.run_script(arguments=("--answers", path))
                 self.assertEqual(2, result.returncode)
-                self.assertIn(f"erro: não consegui ler a revisão em `{path}`", result.stderr)
+                self.assertRegex(
+                    result.stderr, rf"^erro: não consegui ler a revisão em `{path}`: \w+Error\("
+                )
 
     def test_custom_rules_are_optional(self):
         self.write("a.gd", "extends AddonButton\n\n\n" + functions("_pressed", "_b"))
@@ -588,6 +590,36 @@ class BranchTest(GitTestCase):
         self.assertNotIn("a.gd:3", self.run_script().stdout)
         self.configure("base=")
         self.assertIn("a.gd:3", self.run_script().stdout)
+
+    def test_shows_the_git_error_when_it_cannot_open_the_repository(self):
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "project.godot").write_text("config_version=5\n", encoding="utf-8")
+            for arguments in (("--reviews",), ("--config", "base=main")):
+                with self.subTest(arguments=arguments):
+                    result = self.run_script(folder=Path(folder), arguments=arguments)
+                    self.assertEqual(2, result.returncode)
+                    self.assertRegex(result.stderr, "^erro: o comando `git .+` falhou: fatal: ")
+
+    def test_shows_the_git_error_when_the_history_is_broken(self):
+        self.write("a.gd", "extends Node\n")
+        self.commit()
+        commit = subprocess.check_output(["git", "-C", self.root, "rev-parse", "HEAD"], text=True)
+        self.write("b.gd", "extends Node\n")
+        self.commit()
+        broken = self.root / ".git" / "objects" / commit[:2] / commit[2:].strip()
+        broken.chmod(0o600)  # no Windows, o git deixa o arquivo só para leitura
+        broken.unlink()
+        result = self.run_script()
+        self.assertEqual(2, result.returncode)
+        self.assertRegex(result.stderr, "^erro: o comando `git merge-base .+` falhou: .+")
+
+    def test_says_how_to_fix_a_shallow_clone(self):
+        self.git("checkout", "-q", "--orphan", "other")
+        self.write("a.gd", "extends Node\n")  # sem isso, o commit poderia ser igual ao da base
+        self.commit()
+        result = self.run_script()
+        self.assertEqual(2, result.returncode)
+        self.assertIn("se o clone for raso, rode `git fetch --unshallow`", result.stderr)
 
     def test_rejects_unknown_parameters(self):
         for arguments in (("--custom-rules",), ("--config",), ("--answers", "a", "--config-only")):
