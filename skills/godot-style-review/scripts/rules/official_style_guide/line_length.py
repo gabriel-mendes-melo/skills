@@ -12,6 +12,7 @@ LINE_LENGTH = Rule("line-length", SECTION, "Keep individual lines of code under 
 # menos de 80 caracteres
 LINE_LENGTH_SOFT = Rule("line-length-soft", SECTION, "try to keep lines under 80 characters")
 
+# Vale também para a linha só de comentário: o guia não abre exceção para ela.
 HARD_LIMIT = 100
 # "If you can, try to keep lines under 80 characters".
 # Vale também para a linha com comentário ao lado do código: a seção Comment spacing só aceita ali

@@ -1,6 +1,6 @@
 # Mudanças
 
-O que muda em cada versão do plugin `gabriel-mendes-skills`. A numeração recomeçou na 0.1.0, que antes se chamava 1.7.0. O que houve nas versões anteriores, até a 1.6.0, está nos commits. O histórico de cada regra personalizada está no [HISTORY.md](skills/godot-style-review/references/HISTORY.md).
+O que muda em cada versão do plugin `gabriel-mendes-skills`. A numeração recomeçou na 0.1.0, que antes se chamava 1.7.0 e veio depois da 1.6.0. Das versões anteriores a ela, só estão aqui as mudanças das regras personalizadas. O resto está nos commits.
 
 ## 0.1.0
 
@@ -18,6 +18,7 @@ O que muda em cada versão do plugin `gabriel-mendes-skills`. A numeração reco
 - A `private-name` e a `virtual-name` não sugerem mais um nome que já existe na classe ou que é de um método do Godot, como `_process`.
 - As regras de nomes não sugerem mais uma palavra reservada, como `class`.
 - Um arquivo com erro que a branch não mudou vira um aviso, em vez de parar a revisão.
+- A `enum-acronym` cita a seção de enums do guia, e não a de classes e nós.
 
 ### Mudado
 - Uma lista final com mais de 30 itens aparece resumida na conversa. A lista inteira fica no arquivo. O limite muda com `--config max-in-chat=<número>`.
@@ -26,3 +27,22 @@ O que muda em cada versão do plugin `gabriel-mendes-skills`. A numeração reco
 ### Interno
 - Os testes rodam no Windows e no Linux a cada push.
 - Os scripts passam no `mypy` sem erros.
+
+## 1.6.0 (24-12-2026)
+
+A `dead-code` não manda mais apagar o que pode ser do Godot:
+- Quando não dá para saber de que classe o código vem, a pergunta sobre os usos duvidosos também diz que o método pode ser do Godot. Antes, um `não` mandava apagar o método.
+- A lista de métodos do Godot, nesse caso, passa a ter os de todas as classes da tabela.
+- Com a classe conhecida, só valem os métodos dela: um `_process` num `Resource` é código morto.
+
+## 1.5.0 (24-12-2026)
+
+A `dead-code` reconhece os métodos do Godot. Para um método como `_pressed`, a regra perguntava se ele era do Godot. Agora ela consulta uma tabela das classes do Godot e só pergunta quando não dá para saber de que classe o código vem.
+
+## 1.4.0 (24-12-2026)
+
+As regras personalizadas passam para a `godot-style-review`. Elas tinham uma skill própria, que deixou de existir. Agora são conferidas com `--custom-rules`. A `dead-code` acusa os mesmos casos, mas as perguntas são de sim ou não, e todo resultado traz uma solução.
+
+## 1.3.0 (24-12-2026)
+
+Primeira regra personalizada, a `dead-code`, de código morto. Ela estava num rascunho, não faz parte do style guide do Godot e um script consegue conferi-la.

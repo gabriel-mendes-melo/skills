@@ -66,6 +66,7 @@ def _check_continuation_line(
     base = file.script.indent_level(opener_line)
     if level is None or base is None:
         return
+    # O guia pede um nível só nestes três, sem exceção para o item que ocupa várias linhas.
     extra = 1 if group and group.kind in ("array", "dict", "enum") else 2
     # Nos exemplos do guia, o fechamento volta ao recuo da linha que abriu.
     if level == base + extra or (closes and level == base):

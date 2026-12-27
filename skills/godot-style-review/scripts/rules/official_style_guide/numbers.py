@@ -23,6 +23,8 @@ MISSING_SEPARATOR = Rule(
 # número pequeno sem `_`
 EXTRA_SEPARATOR = Rule("extra-separator", SECTION, "# Numbers lower than 1000000")
 
+# Para pedir o `_` em binário e hexadecimal, também contam os dígitos, e não o valor: o guia
+# separa `0b1101_0010_1010`, que vale só 3370.
 LARGE_NUMBER_DIGITS = 7
 
 
