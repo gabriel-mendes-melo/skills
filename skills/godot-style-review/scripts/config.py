@@ -37,6 +37,9 @@ LIMITS = (MAX_PROBLEMS, MAX_QUESTIONS, MAX_IN_CHAT)
 FILE_SOLUTION = "corrija-o ou apague-o para voltar ao padrão"
 FILE_VALUES = "No arquivo, on é true e off é false"
 
+# O que fazer quando a pasta temporária dá erro.
+TEMP_SOLUTION = "confira o espaço e a permissão da pasta temporária do sistema"
+
 SWITCH = {"on": True, "off": False}
 
 Value = bool | int | str
@@ -184,7 +187,7 @@ def config_lock(root: Path) -> Iterator[None]:
     except OSError as error:
         raise CheckError(
             f"não consegui abrir {path}: {error.strerror}",
-            "confira o espaço e a permissão da pasta temporária do sistema",
+            TEMP_SOLUTION,
         ) from None
     with file:
         _lock(file.fileno())

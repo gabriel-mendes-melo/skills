@@ -9,12 +9,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from config import TEMP_SOLUTION
 from findings import CheckError, Finding, Result
 from rule_index import ENTRIES
 
 # Cada revisão, `.json`, e cada lista final, `.md`, tem um id no nome.
 PREFIX = "godot-style-review-"
-TEMP_SOLUTION = "confira o espaço e a permissão da pasta temporária do sistema"
 MAX_AGE_SECONDS = 24 * 60 * 60
 
 
