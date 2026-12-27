@@ -12,7 +12,8 @@ from findings import RECOMMENDED, REQUIRED, REVIEW
 class FormattingTest(RuleTestCase):
     def test_file_format(self):
         self.assert_found("byte-order-mark", "\ufeffvar a\n", (1, REQUIRED))
-        self.assert_found("line-ending", "var a\r\nvar b\r\n", (1, REQUIRED))
+        self.assert_found("line-ending", "var a\r\nvar b\nvar c\r\n", (1, REQUIRED), (3, REQUIRED))
+        self.assert_found("line-ending", "var a\nvar b\n")
         self.assert_found("end-of-file", "var a", (1, REQUIRED))
         self.assert_found("end-of-file", "var a\n")
         self.assert_found("tabs", "func f():\n    foo()\n", (2, REQUIRED))

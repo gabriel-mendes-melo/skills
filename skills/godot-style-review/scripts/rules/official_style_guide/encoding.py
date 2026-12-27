@@ -38,12 +38,11 @@ def _check_characters(file: SourceFile, findings: Findings) -> None:
 
 
 def _check_line_endings(file: SourceFile, findings: Findings) -> None:
-    lines = [number for number, line in enumerate(file.script.lines, 1) if "\r" in line]
-    if lines:
-        count = f"{len(lines)} {'linha' if len(lines) == 1 else 'linhas'}"
-        message = f"há quebras de linha com CR em {count}"
-        solution = "salve o arquivo com quebras de linha LF"
-        findings.required(LINE_ENDING, lines[0], message, solution)
+    for number, line in enumerate(file.script.lines, 1):
+        if "\r" in line:
+            message = "há quebra de linha com CR"
+            solution = "salve o arquivo com quebras de linha LF"
+            findings.required(LINE_ENDING, number, message, solution)
 
 
 def _check_end_of_file(file: SourceFile, findings: Findings) -> None:

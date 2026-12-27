@@ -2,6 +2,11 @@
 
 O que muda em cada versão do plugin `gabriel-mendes-skills`. A numeração recomeçou na 0.1.0, que antes se chamava 1.7.0 e veio depois da 1.6.0. Das versões anteriores a ela, só estão aqui as mudanças das regras personalizadas. O resto está nos commits.
 
+## 0.2.2
+
+### Corrigido
+- `line-ending`: num arquivo que já tinha CRLF antes da branch, as linhas novas com CRLF podiam ficar sem resultado, e uma antiga podia ser acusada. Agora ela acusa cada linha com CR, em vez de só a primeira do arquivo.
+
 ## 0.2.1
 
 ### Corrigido

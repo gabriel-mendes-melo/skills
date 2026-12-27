@@ -462,10 +462,12 @@ class BranchTest(GitTestCase):
                 self.git("config", "core.autocrlf", autocrlf)
                 attributes.write_text(text, encoding="utf-8")
                 output = self.run_script().stdout
-                found = re.findall(r"^\d+\. \[(.+?)\].*\n   - (?!.*há quebras)", output, re.M)
+                results = re.findall(r"^\d+\. \[(.+?)\].*\n   - (.*)", output, re.M)
+                found = [place for place, text in results if ": line-ending]" not in text]
                 self.assertEqual(changed, set(found), output)
-                count = 0 if is_converted else 3
-                self.assertEqual(count, output.count(": line-ending]"), output)
+                accused = {place.split(":")[0] for place, text in results if ": line-ending]" in text}
+                expected = set() if is_converted else {"a.gd", "new.gd", "other.gd"}
+                self.assertEqual(expected, accused, output)
 
     def test_crlf_in_the_repository(self):
         """O git não converte sozinho um arquivo que já está no repositório com CRLF."""
@@ -475,7 +477,28 @@ class BranchTest(GitTestCase):
         self.git("config", "core.autocrlf", "true")
         self.write("a.gd", "extends Node\r\n\r\nvar _a = 1.\r\nvar _b = 1.\r\n")
         output = self.run_script().stdout
-        self.assertEqual(["a.gd:4"], re.findall(r"^\d+\. \[(.+?)\]", output, re.M), output)
+        lines = re.findall(r"^\d+\. \[(.+?)\]", output, re.M)
+        self.assertEqual(["a.gd:4", "a.gd:4"], lines, output)
+        self.assertEqual(1, output.count(": line-ending]"), output)
+
+    def test_crlf_from_before_the_branch(self):
+        """Só as linhas em que a branch pôs o CRLF são acusadas, não as que já tinham."""
+        old = "extends Node\n\nvar _a = 1\r\nvar _b = 2\nvar _c = 3\r\n"
+        self.write("a.gd", old)
+        self.commit()
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        for name, new, expected in (
+            ("linha nova", old + "var _d = 4\r\n", ["6"]),
+            ("linha editada", old.replace("_c = 3", "_c = 5"), ["5"]),
+            ("LF virou CRLF", old.replace("_b = 2\n", "_b = 2\r\n"), ["4"]),
+            ("linha nova com LF", old + "var _d = 4\n", []),
+            ("primeira corrigida", old.replace("_a = 1\r\n", "_a = 1\n"), []),
+        ):
+            with self.subTest(name):
+                self.write("a.gd", new)
+                output = self.run_script().stdout
+                found = re.findall(r"^\d+\. \[a\.gd:(\d+)\].*\n.*: line-ending\]", output, re.M)
+                self.assertEqual(expected, found, output)
 
     def test_crlf_committed_by_the_branch(self):
         """O CRLF que a branch já commitou continua no repositório, mesmo com o autocrlf ligado."""
