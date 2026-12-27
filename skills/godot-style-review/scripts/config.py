@@ -199,9 +199,10 @@ def _lock(descriptor: int) -> None:
         try:
             os.lseek(descriptor, 0, os.SEEK_SET)
             msvcrt.locking(descriptor, msvcrt.LK_LOCK, 1)  # espera até 10 segundos
-        except OSError:
+        except OSError as error:
             raise CheckError(
-                "outra execução está mudando a configuração do projeto", "rode de novo"
+                f"não consegui travar a configuração do projeto: {error.strerror}",
+                "se outra execução estiver mudando a configuração, espere e rode de novo",
             ) from None
     else:
         fcntl.flock(descriptor, fcntl.LOCK_EX)

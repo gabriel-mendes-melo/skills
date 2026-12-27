@@ -98,9 +98,9 @@ def load_review(path: str) -> SavedReview:
             for file, finding in data["results"]
         ]
         return SavedReview(**data)
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError) as error:
         raise CheckError(
-            f"não consegui ler a revisão em `{path}`",
+            f"não consegui ler a revisão em `{path}`: {error!r}",
             "use o arquivo da linha `revisão:`, que só vale para um --answers, ou rode o "
             "--reviews de novo",
         ) from None
