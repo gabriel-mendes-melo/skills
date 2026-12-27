@@ -55,7 +55,8 @@ def _check_end_of_file(file: SourceFile, findings: Findings) -> None:
     found = "não há quebra" if trailing == 0 else f"há {trailing} quebras"
     message = f"{found} de linha no fim do arquivo"
     solution = "deixe uma única quebra de linha no fim do arquivo"
-    findings.required(END_OF_FILE, last, message, solution, span=(last, line_count))
+    # O `+ 1` inclui as quebras que a branch apagou depois da última linha.
+    findings.required(END_OF_FILE, last, message, solution, span=(last, line_count + 1))
 
 
 def _check_tabs(file: SourceFile, findings: Findings) -> None:

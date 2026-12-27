@@ -500,6 +500,22 @@ class BranchTest(GitTestCase):
                 found = re.findall(r"^\d+\. \[a\.gd:(\d+)\].*\n.*: line-ending\]", output, re.M)
                 self.assertEqual(expected, found, output)
 
+    def test_line_feeds_removed_from_the_end_of_the_file(self):
+        """Apagar quebras do fim conta como mudança, mesmo se o fim do arquivo já estava errado."""
+        for old, new, count in (
+            ("\n\n", "", 1),
+            ("\n\n\n", "\n\n", 1),
+            ("\n\n", "\n", 0),
+            ("\n\n\n", "\n\n\n", 0),
+        ):
+            with self.subTest(old=old, new=new):
+                self.write("a.gd", f"extends Node\n\nvar _a = 1{old}")
+                self.commit()
+                self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+                self.write("a.gd", f"extends Node2D\n\nvar _a = 1{new}")
+                output = self.run_script().stdout
+                self.assertEqual(count, output.count(": end-of-file]"), output)
+
     def test_crlf_committed_by_the_branch(self):
         """O CRLF que a branch já commitou continua no repositório, mesmo com o autocrlf ligado."""
         self.write("a.gd", "extends Node\r\n")
