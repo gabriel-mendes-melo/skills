@@ -94,6 +94,57 @@ class VariablesTest(RuleTestCase):
         self.assertEqual([(2, solution)], [(f.line, f.solution) for f in found])
         self.assert_found("local-variable", in_function(player, bonus, weapon, use))
 
+    def local_variable_solutions(self, *lines: str) -> list[tuple[int, str]]:
+        found = [f for f in check(in_function(*lines)) if f.rule.id == "local-variable"]
+        return [(f.line, f.solution) for f in found]
+
+    def test_says_the_order_of_variables_that_move_to_the_same_place(self):
+        order = "nesta ordem entre as que descerem para lá: `b`, `a`"
+        lines = ["var a = 1", "var b = 1", "foo()", "for i in 3:", "\tprint(b)", "\tprint(a)"]
+        solution = f"mova a declaração para logo antes da linha 5, {order}"
+        found = self.local_variable_solutions(*lines)
+        self.assertEqual([(2, solution), (3, solution)], found)
+        moved = ["foo()", "var b = 1", "var a = 1", *lines[3:]]
+        self.assertEqual([], self.local_variable_solutions(*moved))
+
+    def test_says_which_other_variables_move_together(self):
+        lines = ["var a = 1", "var b = a", "foo()", "print(b)"]
+        solution = (
+            "mova a declaração para logo antes da linha 5, "
+            "nesta ordem entre as que descerem para lá: `a`, `b`; "
+            "mova também `a`, da linha 2, para o mesmo lugar"
+        )
+        self.assertEqual([(3, solution)], self.local_variable_solutions(*lines))
+        moved = ["foo()", "var a = 1", "var b = a", "print(b)"]
+        self.assertEqual([], self.local_variable_solutions(*moved))
+        # `b` também não tem valor fixo: pode ser que ela não possa sair do lugar.
+        [(_, solution)] = self.local_variable_solutions(
+            "var a = 1", "var b = a", "var c = b", "foo()", "print(c)"
+        )
+        self.assertTrue(solution.endswith("; só mova se nenhuma delas mudar o resultado"))
+
+    def test_the_solution_of_a_fixed_value_does_not_depend_on_the_questions(self):
+        # Se `b` ficar onde está, `a` não pode descer para depois dela.
+        lines = ["var a = 1", "foo()", "var b = get(a)", "foo()", "print(b)"]
+        (line, solution), (question_line, _) = self.local_variable_solutions(*lines)
+        self.assertEqual((2, 4), (line, question_line))
+        self.assertIn("logo antes da linha 4", solution)
+
+    def test_the_solution_does_not_push_another_variable_away_from_its_use(self):
+        lines = ["var a = 1", "foo()", "var b = 1", "for i in 3:", "\tprint(a)", "\tprint(b)"]
+        solution = "mova a declaração para logo antes da linha 4"
+        self.assertEqual([(2, solution)], self.local_variable_solutions(*lines))
+        moved = ["foo()", "var a = 1", "var b = 1", *lines[3:]]
+        self.assertEqual([], self.local_variable_solutions(*moved))
+
+    def test_the_solution_works_inside_branches(self):
+        lines = ["var a = 1", "var b = 1", "if c:", "\tfoo()", "\tfor i in 3:"]
+        found = self.local_variable_solutions(*lines, "\t\tprint(b)", "\t\tprint(a)")
+        self.assertEqual([2, 3], [line for line, _ in found])
+        for _, solution in found:
+            self.assertIn("logo antes da linha 6, nesta ordem", solution)
+            self.assertTrue(solution.endswith("`b`, `a`"), solution)
+
     def test_local_variables(self):
         rule = "local-variable"
         for fixed in ("var a := 3", "var a: int", 'var a := ["b", -1, null]'):
