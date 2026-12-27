@@ -23,6 +23,7 @@ from findings import (
     Result,
     RuleList,
 )
+from issue_link import wrong_result_link
 from project import godot_version, read_text
 from rule_index import CUSTOM_RULES, OFFICIAL_STYLE_GUIDE
 
@@ -136,7 +137,11 @@ class Report:
 
     def _ending(self) -> str:
         """O que vem depois das listas."""
-        return f"## Total\n\n{self._count()}\n{self._disabled()}{self._warnings()}"
+        link = wrong_result_link("relate aqui")
+        return (
+            f"## Total\n\n{self._count()}\n{self._disabled()}{self._warnings()}"
+            f"\nAlgum resultado está errado ou faltou algum? Se sim, {link}.\n"
+        )
 
     def _no_results(self, rule_list: RuleList) -> str:
         """O texto de uma lista vazia. Os limites podem ter tirado tudo o que ela tinha."""

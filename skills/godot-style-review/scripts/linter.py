@@ -5,8 +5,9 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from findings import CheckError, Finding, Result
+from findings import CheckError, Finding, Result, UnreadableCodeError
 from git import Change, Repository, compare, keep_from_branch
+from issue_link import unreadable_code_link
 from parser import Script
 from project import ADDONS, Project, is_code, names_in, read_script, read_text, script_uids
 from rule_index import CUSTOM_RULES, OFFICIAL_STYLE_GUIDE
@@ -17,8 +18,12 @@ from rules.utils.source_file import SourceFile
 Unreadable = dict[str, str]
 
 
-def _unreadable_warning(error: CheckError) -> str:
-    return f"{error.problem}; a branch não o mudou, e a revisão continuou sem conferi-lo"
+def _unreadable_warning(error: UnreadableCodeError) -> str:
+    link = unreadable_code_link("relate o problema", error.reason)
+    return (
+        f"{error.problem}; a branch não o mudou, e a revisão continuou sem conferi-lo; "
+        f"se o Godot abre esse arquivo sem erro, {link}"
+    )
 
 
 # --- Confere as regras do guia nas mudanças da branch ---
@@ -92,7 +97,7 @@ class _ProjectChecker:
         """Os nomes de um arquivo. Um erro só para a revisão se a branch mudou o arquivo."""
         try:
             return names_in(path, text)
-        except CheckError as error:
+        except UnreadableCodeError as error:
             if any(change.path == path for change in self.changes):
                 raise
             self.unreadable[path] = _unreadable_warning(error)
@@ -154,7 +159,7 @@ def check_custom_rules(
         if not path.startswith(ADDONS):
             try:
                 read_script(path, texts[path])
-            except CheckError as error:
+            except UnreadableCodeError as error:
                 unreadable[path] = _unreadable_warning(error)
     found = CUSTOM_RULES.check_project(usage)
     old_found = check_texts(old_texts, uids)

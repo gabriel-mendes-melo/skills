@@ -19,6 +19,14 @@ class CheckError(Exception):
         self.solution = solution
 
 
+class UnreadableCodeError(CheckError):
+    """O script não consegue ler um arquivo. O erro pode ser do arquivo ou do script."""
+
+    def __init__(self, path: str, error: CheckError) -> None:
+        super().__init__(f"não consegui ler {path}, {error.problem}", error.solution)
+        self.reason = error.problem  # sem o caminho do arquivo
+
+
 # --- O que é uma regra e o que é um resultado. Tudo o que confere código usa estas classes ---
 
 REQUIRED = "obrigatório"

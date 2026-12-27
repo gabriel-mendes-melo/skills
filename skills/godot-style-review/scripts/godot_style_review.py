@@ -63,6 +63,9 @@ Nele, "sim" tira o item da lista, "não" o troca por `obrigatório` e "dúvida" 
 itens que o `max-in-chat`, a saída só traz quantos há de cada regra. A lista final inteira fica num arquivo da pasta
 temporária do sistema, o da linha `lista final:`.
 
+O fim da lista final, uma falha inesperada e um arquivo que o script não consegue ler trazem um link
+para relatar o problema. Ele abre uma issue já preenchida no GitHub, sem nada do projeto.
+
 Cada execução tem os seus arquivos, com um id próprio, e várias podem rodar ao mesmo tempo no mesmo
 projeto. O `--answers` apaga o arquivo da revisão, e o `--reviews`, o que sobrou há mais de 1 dia.
 
@@ -88,8 +91,9 @@ from typing import NoReturn
 sys.dont_write_bytecode = True
 
 from config import BASE, FILE_NAME, Config, config_lock, read_config, write_config
-from findings import REQUIRED, CheckError, Result
+from findings import REQUIRED, CheckError, Result, UnreadableCodeError
 from git import Repository
+from issue_link import failure_link, unreadable_code_link
 from linter import Unreadable, check_custom_rules, check_official_style_guide
 from project import find_project_root
 from report import Report, markdown_link, version_warning
@@ -119,13 +123,18 @@ def main() -> int:
             print(f"{header}{config.text()}", end="")
             return 0
         return review_branch(root, config, header, arguments.reviews)
+    except UnreadableCodeError as error:
+        link = unreadable_code_link("relate o problema", error.reason)
+        print(
+            f"erro: {error}\n\nSe o Godot abre esse arquivo sem erro, {link}.", file=sys.stderr
+        )
     except CheckError as error:
         print(f"erro: {error}", file=sys.stderr)
     except Exception as error:
         traceback.print_exc()
         print(
-            f"erro: falha inesperada no script: {error!r}; rode de novo e, se continuar, avise "
-            "quem mantém a skill, com o texto acima",
+            f"erro: falha inesperada no script: {error!r}\n\n"
+            f"Rode de novo e, se continuar, {failure_link('relate o problema', error)}.",
             file=sys.stderr,
         )
     if saved_config:

@@ -12,11 +12,12 @@ import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from urllib.parse import quote, unquote
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from support import SCRIPTS_PATH, GitTestCase, functions
 
 from config import FILE_NAME
+from issue_link import NEW_ISSUE_URL, wrong_result_link
 from rules.official_style_guide.numbers import OMITTED_ZERO
 
 
@@ -87,6 +88,11 @@ class BranchTest(GitTestCase):
         result = self.run_script(arguments=("--config-only", *changes))
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         return result.stdout
+
+    def issue(self, output: str) -> str:
+        """O texto da issue que o primeiro link para relatar um problema abre."""
+        url = re.search(rf"\]\(({re.escape(NEW_ISSUE_URL)}\?[^)]*)\)", output).group(1)
+        return parse_qs(urlsplit(url).query)["body"][0]
 
     def test_ignores_code_from_before_the_branch(self):
         self.write("old.gd", "extends Node\n\nvar _a = 1.\nvar _b: int\n")
@@ -511,7 +517,9 @@ class BranchTest(GitTestCase):
         self.write("a.gd", "extends Node\n")
         self.assertEqual(
             "## Style guide oficial do Godot\n\nNenhum resultado.\n\n"
-            "## Total\n\n0 obrigatório, 0 recomendado, 0 a revisar\n",
+            "## Total\n\n0 obrigatório, 0 recomendado, 0 a revisar\n"
+            "\nAlgum resultado está errado ou faltou algum? Se sim, "
+            f"{wrong_result_link('relate aqui')}.\n",
             self.run_script().stdout,
         )
 
@@ -521,7 +529,7 @@ class BranchTest(GitTestCase):
         # A dead-code só aparece quando as regras personalizadas são conferidas.
         self.configure("dead-code=off", "signal-tense=off", "quotes=off")
         output = self.run_script().stdout
-        self.assertTrue(output.endswith("\n\nregras desligadas: quotes, signal-tense\n"), output)
+        self.assertIn("\n\nregras desligadas: quotes, signal-tense\n\n", output)
         self.configure("custom-rules=on")
         output = self.run_script().stdout
         self.assertIn("\nregras desligadas: quotes, signal-tense, dead-code\n", output)
@@ -672,9 +680,13 @@ class BranchTest(GitTestCase):
         self.write("new.gd", "var _a = (\n")
         result = self.run_script()
         self.assertEqual(2, result.returncode)
-        self.assertEqual(
-            "erro: não consegui ler new.gd, linha 1: `(` sem fechamento; feche-o\n", result.stderr
+        self.assertIn(
+            "erro: não consegui ler new.gd, linha 1: `(` sem fechamento; feche-o\n\n",
+            result.stderr,
         )
+        issue = self.issue(result.stderr)
+        self.assertIn("**Erro:** linha 1: `(` sem fechamento\n", issue)
+        self.assertNotIn("new.gd", issue)
 
     def test_unreadable_code_outside_the_branch_is_a_warning(self):
         self.write("old.gd", 'extends Node\n\nvar used = "a\n')
@@ -692,6 +704,9 @@ class BranchTest(GitTestCase):
                 result = self.run_script()
                 self.assertEqual("", result.stderr)
                 self.assertEqual(1, result.stdout.count(warning), result.stdout)
+                issue = self.issue(result.stdout)
+                self.assertIn("**Erro:** linha 3: ", issue)
+                self.assertNotIn("old.gd", issue)
                 # Os nomes do arquivo com erro ainda contam como usos.
                 self.assertNotIn("nunca é lida", result.stdout)
                 self.assertNotIn("nenhum outro arquivo usa", result.stdout)
@@ -703,6 +718,44 @@ class BranchTest(GitTestCase):
         self.assertEqual(2, result.returncode, result.stdout + result.stderr)
         self.assertIn("Traceback", result.stderr)
         self.assertIn("\nerro: falha inesperada no script: TypeError(", result.stderr)
+        issue = self.issue(result.stderr)
+        self.assertRegex(issue, r"\ngodot_style_review\.py:\d+ review_branch\n```")
+
+    def test_failure_link_has_nothing_from_the_project(self):
+        before = "checker.find_project_root = lambda path: {}[str(path) + 'secret']"
+        result = self.run_script(before=before)
+        self.assertIn("secret", result.stderr)
+        issue = self.issue(result.stderr)
+        self.assertIn("**Erro:** KeyError\n", issue)
+        for text in ("secret", self.root.name, str(SCRIPTS_PATH)):
+            self.assertNotIn(text, issue)
+
+    def test_failure_link_is_short_enough(self):
+        before = "f = lambda path: f(path); checker.find_project_root = f"
+        result = self.run_script(before=f"globals().update(checker=checker); {before}")
+        self.assertIn("RecursionError", self.issue(result.stderr))
+        self.assertLess(max(map(len, result.stderr.split("\n"))), 4000)
+
+    def test_final_list_has_a_link_to_report_a_wrong_result(self):
+        plugin = SCRIPTS_PATH.parents[2] / ".claude-plugin" / "plugin.json"
+        version = json.loads(plugin.read_text(encoding="utf-8"))["version"]
+        self.write("a.gd", "extends Node\n\nsignal b\nvar _a = 1.\n")
+        _, path = self.start_review()
+        self.configure("max-in-chat=1")
+        full = self.run_script().stdout
+        summary = self.run_script(arguments=("--answers", path, "1=não")).stdout
+        self.configure("signal-tense=off")
+        without_questions = self.run_script(arguments=("--reviews",)).stdout
+        for output in (full, summary, without_questions):
+            issue = self.issue(output)
+            self.assertIn("**Regra**", issue)
+            self.assertIn(f"\nskill {version}, Python ", issue)
+            self.assertNotIn("a.gd", issue)
+
+    def test_expected_errors_have_no_link(self):
+        for arguments in (("--nada",), ("--config", "nada=on"), ("--config", "base=nada")):
+            with self.subTest(arguments=arguments):
+                self.assertNotIn("issues/new", self.run_script(arguments=arguments).stderr)
 
     def test_official_style_guide_can_be_disabled(self):
         self.write("a.gd", "extends Node\n\n\n" + functions("_b"))

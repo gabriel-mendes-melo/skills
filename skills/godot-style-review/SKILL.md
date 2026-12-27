@@ -13,7 +13,7 @@ argument-hint: "[--config <nome=valor ...>] [--config-only <nome=valor ...>]"
    - Nunca crie, mude ou apague o `godot-style-review.json` do projeto. Só o script faz isso.
    - Se a skill receber `--config-only`, mostre a saída, sem mudar nada, e pare.
    - Se a saída vier cortada, leia-a inteira antes de continuar.
-2. Se este comando ou o do passo 4 falhar, mostre o erro, sem mudar nada, e pare.
+2. Se este comando ou o do passo 4 falhar, mostre o erro, sem mudar nada e com os links fora de bloco de código, e pare.
 3. Se a saída terminar com a linha `lista final:`, não há perguntas: vá para o passo 5. Senão, para cada item `a revisar`:
    1. Se o item tiver a linha `guia:`, use a seção do guia que ela indica. O texto dela está no começo da saída.
    2. O código está nas linhas `trecho:`. Se o item tiver linhas `leia:`, leia só as linhas do arquivo que elas indicam. Sem nenhuma das duas, a pergunta basta.

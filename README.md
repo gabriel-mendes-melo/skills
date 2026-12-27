@@ -55,6 +55,15 @@ O fim do resultado diz quais regras estão desligadas.
 
 **Outros idiomas:** a skill aceita nomes em qualquer alfabeto, mas só é testada a fundo com o latino. Problemas com outros alfabetos são corrigidos quando alguém os relata numa [issue](https://github.com/gabriel-mendes-melo/skills/issues).
 
+## Relatar um problema
+
+A `godot-style-review` mostra um link para relatar um problema quando:
+
+- **a lista final fica pronta:** para avisar de um resultado errado ou de um problema que ela não achou.
+- **o script falha ou não consegue ler um arquivo:** o link vem junto do erro ou do aviso.
+
+O link abre uma issue neste repositório com as versões da skill, do Python e do sistema e o que se sabe do erro: numa falha, o tipo e onde aconteceu no script; num arquivo que ele não leu, o motivo e o número da linha. Nada é enviado sozinho, e o link não leva o código, os nomes nem os caminhos do seu projeto. A issue é pública: confira o texto antes de enviar.
+
 ## Atualização
 
 No terminal:
@@ -91,6 +100,7 @@ O código fica em [scripts/](skills/godot-style-review/scripts), e os documentos
 | `git.py` | Descobre o que a branch mudou. |
 | `project.py` | Lê os arquivos do projeto Godot. |
 | `parser.py` | Lê o GDScript: texto, tokens, instruções e declarações. |
+| `issue_link.py` | Monta os links para relatar um problema no GitHub. |
 | `findings.py` | O que é uma regra, um resultado, um erro e uma lista de regras. Todos usam. |
 
 Nos dois grupos, há um arquivo por assunto, e o `linter.py` pede ao índice para conferir as mudanças da branch. Em todo arquivo de regras, cada regra é uma `Rule` no topo, e um método, em geral o `check()`, confere as regras do arquivo.

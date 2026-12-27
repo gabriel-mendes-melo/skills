@@ -7,7 +7,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from findings import CheckError
+from findings import CheckError, UnreadableCodeError
 from parser import (
     NAMED_KEYWORDS,
     Declaration,
@@ -61,7 +61,7 @@ def read_script(path: str, text: str) -> Script:
     try:
         return Script(text)
     except CheckError as error:
-        raise CheckError(f"não consegui ler {path}, {error.problem}", error.solution) from None
+        raise UnreadableCodeError(path, error) from None
 
 
 def names_in(path: str, text: str) -> set[str]:
@@ -71,7 +71,7 @@ def names_in(path: str, text: str) -> set[str]:
     try:
         tokens = tokenize(text.removeprefix("\ufeff"))
     except CheckError as error:
-        raise CheckError(f"não consegui ler {path}, {error.problem}", error.solution) from None
+        raise UnreadableCodeError(path, error) from None
     return {
         word
         for token in tokens
