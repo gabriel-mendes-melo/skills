@@ -144,10 +144,44 @@ class BranchTest(GitTestCase):
         full = self.run_script().stdout
         self.assertIn("\n40 obrigatório, 0 recomendado, 3 a revisar\n", full)
         self.assertNotIn("aviso:", full)
-        output = self.run_script(arguments=("--config", "max-questions=2")).stdout
+        output = self.run_script(arguments=("--config", "max-name-questions=2")).stdout
         self.assertIn("\n40 obrigatório, 0 recomendado, 2 a revisar\n", output)
-        self.assertIn("porque há mais 1 `a revisar`", output)
-        self.assertIn("use `--config max-questions=3`\n", output)
+        self.assertIn("porque há mais 1 `a revisar` sobre nomes", output)
+        self.assertIn("use `--config max-name-questions=3`\n", output)
+
+    def test_each_kind_of_question_has_its_limit(self):
+        self.write("a.gd", "extends Node\n\nsignal b\nsignal c\nsignal d\n")
+        self.write("e.gd", "extends Node\n\nenum HUDState {\n\tA,\n}\n")
+        functions_with_comments = "".join(f"\n\n# c\nfunc _f{i}():\n\tg()\n" for i in range(3))
+        self.write("f.gd", "extends Node\n" + functions_with_comments)
+        self.write("h.gd", "extends Node\n\n# a = 1\nvar _a: int\n# b = 1\nvar _b: int\n")
+        rules = {
+            "max-questions": (2, ("comment-content",)),
+            "max-name-questions": (5, ("signal-tense", "enum-singular", "enum-acronym")),
+            "max-comment-questions": (3, ("attached-comment",)),
+        }
+        for limited in rules:
+            with self.subTest(limit=limited):
+                self.configure(*(f"{name}={1 if name == limited else 300}" for name in rules))
+                output = self.run_script().stdout
+                for name, (total, ids) in rules.items():
+                    shown = sum(output.count(f": {rule}]") for rule in ids)
+                    self.assertEqual(1 if name == limited else total, shown, output)
+                total = rules[limited][0]
+                self.assertIn(f"porque há mais {total - 1} `a revisar`", output)
+                self.assertIn(f"use `--config {limited}={total}`\n", output)
+                self.assertEqual(1, output.count("não cobre o PR inteiro"), output)
+
+    def test_asks_only_about_the_comments_of_the_branch(self):
+        code = "extends Node\n\n\n# Old.\nfunc _a():\n\tb()\n\n\n# Other.\nfunc _c():\n\tb()\n"
+        self.write("a.gd", code)
+        self.commit()
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.write("a.gd", code.replace("# Other.", "# Changed.").replace("b()", "d()", 1))
+        output, _ = self.start_review()
+        self.assertEqual(1, output.count(": attached-comment]"), output)
+        self.assertIn("este comentário é só sobre `_c`?\n", output)
+        self.assertIn("     9| # Changed.\n     10| func _c():\n", output)
 
     def test_limits_the_other_results(self):
         # A sugestão vem antes no arquivo, mas a quebra do guia tem prioridade.
@@ -343,7 +377,9 @@ class BranchTest(GitTestCase):
             with self.subTest(path=path):
                 result = self.run_script(arguments=("--answers", path))
                 self.assertEqual(2, result.returncode)
-                self.assertIn(f"erro: não consegui ler a revisão em `{path}`", result.stderr)
+                self.assertRegex(
+                    result.stderr, rf"^erro: não consegui ler a revisão em `{path}`: \w+Error\("
+                )
 
     def test_custom_rules_are_optional(self):
         self.write("a.gd", "extends AddonButton\n\n\n" + functions("_pressed", "_b"))
@@ -376,10 +412,15 @@ class BranchTest(GitTestCase):
 
     def test_warns_above_the_default_limit(self):
         self.write("new.gd", "extends Node\n")
-        for limit, warns in ((100, False), (101, True)):
-            with self.subTest(limit=limit):
-                output = self.run_script(arguments=("--config", f"max-questions={limit}")).stdout
-                self.assertEqual(warns, "max-questions acima de 100" in output)
+        for name, default in (
+            ("max-questions", 100),
+            ("max-name-questions", 300),
+            ("max-comment-questions", 300),
+        ):
+            for limit, warns in ((default, False), (default + 1, True)):
+                with self.subTest(name=name, limit=limit):
+                    output = self.run_script(arguments=("--config", f"{name}={limit}")).stdout
+                    self.assertEqual(warns, f"com o {name} acima de {default}" in output)
 
     def test_reports_wrong_encoding(self):
         self.write("new.gd", "\ufeffextends Node\n")
@@ -508,7 +549,8 @@ class BranchTest(GitTestCase):
         self.write("a.gd", "extends Node\n\nsignal b\n")
         default = (
             "- official-style-guide: on\n- custom-rules: off\n- max-problems: 100\n"
-            "- max-questions: 100\n- max-in-chat: 30\n- base: a branch padrão do remoto\n- regras desligadas: "
+            "- max-questions: 100\n- max-name-questions: 300\n- max-comment-questions: 300\n"
+            "- max-in-chat: 30\n- base: a branch padrão do remoto\n- regras desligadas: "
         )
         self.assertEqual(default + "nenhuma\n", self.configure())
         self.assertFalse((self.root / FILE_NAME).exists())
@@ -588,6 +630,36 @@ class BranchTest(GitTestCase):
         self.assertNotIn("a.gd:3", self.run_script().stdout)
         self.configure("base=")
         self.assertIn("a.gd:3", self.run_script().stdout)
+
+    def test_shows_the_git_error_when_it_cannot_open_the_repository(self):
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "project.godot").write_text("config_version=5\n", encoding="utf-8")
+            for arguments in (("--reviews",), ("--config", "base=main")):
+                with self.subTest(arguments=arguments):
+                    result = self.run_script(folder=Path(folder), arguments=arguments)
+                    self.assertEqual(2, result.returncode)
+                    self.assertRegex(result.stderr, "^erro: o comando `git .+` falhou: fatal: ")
+
+    def test_shows_the_git_error_when_the_history_is_broken(self):
+        self.write("a.gd", "extends Node\n")
+        self.commit()
+        commit = subprocess.check_output(["git", "-C", self.root, "rev-parse", "HEAD"], text=True)
+        self.write("b.gd", "extends Node\n")
+        self.commit()
+        broken = self.root / ".git" / "objects" / commit[:2] / commit[2:].strip()
+        broken.chmod(0o600)  # no Windows, o git deixa o arquivo só para leitura
+        broken.unlink()
+        result = self.run_script()
+        self.assertEqual(2, result.returncode)
+        self.assertRegex(result.stderr, "^erro: o comando `git merge-base .+` falhou: .+")
+
+    def test_says_how_to_fix_a_shallow_clone(self):
+        self.git("checkout", "-q", "--orphan", "other")
+        self.write("a.gd", "extends Node\n")  # sem isso, o commit poderia ser igual ao da base
+        self.commit()
+        result = self.run_script()
+        self.assertEqual(2, result.returncode)
+        self.assertIn("se o clone for raso, rode `git fetch --unshallow`", result.stderr)
 
     def test_rejects_unknown_parameters(self):
         for arguments in (("--custom-rules",), ("--config",), ("--answers", "a", "--config-only")):

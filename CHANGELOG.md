@@ -2,6 +2,45 @@
 
 O que muda em cada versão do plugin `gabriel-mendes-skills`. A numeração recomeçou na 0.1.0, que antes se chamava 1.7.0 e veio depois da 1.6.0. Das versões anteriores a ela, só estão aqui as mudanças das regras personalizadas. O resto está nos commits.
 
+## 0.2.0
+
+### Novo
+- A regra `attached-comment` pergunta se cada comentário colado numa função ou classe interna é só sobre ela.
+- `max-name-questions` e `max-comment-questions`, com padrão 300, limitam as perguntas sobre nomes e sobre comentários colados, que não contam para o `max-questions`. O relatório avisa quantas ficaram de fora de cada limite.
+
+### Passa a acusar
+- `blank-lines`: um número de linhas em branco diferente de 2 entre um comentário no topo do arquivo e a primeira função ou classe.
+- `one-statement`: o `;` numa lambda dentro de parênteses.
+- `parentheses`: os parênteses desnecessários com uma lambda dentro, os de várias linhas de que a quebra não depende e os do ternário depois do `else`.
+- `extra-spaces`: os espaços em volta do ponto, como em `player . heal(5)`.
+- `node-name`: o nome de nó montado, como em `"my_enemy_" + str(i)`.
+- `local-variable`: a variável dentro de `set` e `get`, a usada num só ramo do `match` e a que está longe do uso só por causa de outras declarações.
+- `ambiguous-type`: `var is_big := size as int > 5`, porque o tipo `bool` não aparece.
+- `class-name`: `weapon` quando a variável recebe um script por `load(...) as GDScript`, por `ResourceLoader.load(...)` ou em outra linha.
+
+### Passa a perguntar
+- `comment-content`: se anotações, `static var`, `super()`, `if a: return` e chamadas de várias linhas num comentário são código desativado.
+- `member-variable`: se a variável pode ser local quando o único método que a usa volta ao valor inicial ou a esvazia no fim.
+- `signal-tense` e `enum-singular`: sobre todo sinal e todo enum. As listas de palavras saíram.
+- `class-acronym` e `enum-acronym`: sobre todo nome com uma parte de 2 ou mais maiúsculas, como `YAMLParser`. A lista de siglas saiu.
+
+### Deixa de acusar
+- `variable-name`: `var Weapon` nas formas de carregar um script citadas acima.
+- As regras de nomes e a `file-name` aceitam qualquer alfabeto, como em `_скорость`. O que é maiúscula ou minúscula vem da tabela do Unicode.
+
+### Interno
+- O README diz quando usar a `godot-style-review`: no code review, com o código pronto.
+
+## 0.1.2
+
+### Corrigido
+- Quando o git, o Python ou o sistema dá um erro, a `godot-style-review` mostra esse erro. Antes, em alguns casos, ela o escondia e dizia outra coisa, como que não encontrou a branch.
+- Quando a branch não tem commits em comum com a de comparação, a mensagem diz o que fazer num clone raso.
+
+### Interno
+- Saíram três repetições da `godot-style-review`: a versão do Python nas instruções, o comando que define a branch padrão e a mensagem sobre a pasta temporária.
+- Os testes não rodam mais duas vezes a cada push num PR.
+
 ## 0.1.1
 
 ### Interno

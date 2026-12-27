@@ -104,6 +104,7 @@ OFFICIAL_STYLE_GUIDE = RuleList(
     Entry(True, code_order.ORDER_LIST, script=code_order.check),
     Entry(True, code_order.PUBLIC_FIRST, script=code_order.check),
     Entry(True, blank_lines.BLANK_LINES, script=blank_lines.check),
+    Entry(True, blank_lines.ATTACHED_COMMENT, script=blank_lines.check),
     Entry(True, blank_lines.BLANK_LINES_INSIDE, script=blank_lines.check),
     Entry(True, blank_lines.LOGICAL_SECTIONS, script=blank_lines.check),
     Entry(True, member_variables.MEMBER_VARIABLE, script=member_variables.check),

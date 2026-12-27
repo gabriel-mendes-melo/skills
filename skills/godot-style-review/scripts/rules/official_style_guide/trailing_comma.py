@@ -48,7 +48,11 @@ def _end_of_lambda(statement: Statement, group: Group) -> int:
 
 
 def _is_multiline_list(group: Group) -> bool:
-    """Falso para uma lista que só ocupa várias linhas por causa do seu único item."""
+    """Falso para uma lista que só ocupa várias linhas por causa de um item.
+
+    Decisão do usuário: a falta da vírgula final em listas como `[1, { ... }]`, com o `}]` na mesma
+    linha, é aceita. Ali ela não facilitaria acrescentar um item, que é o motivo dado pelo guia.
+    """
     tokens = group.tokens
     if tokens[group.end - 1].end_line != group.closer.line:
         return True

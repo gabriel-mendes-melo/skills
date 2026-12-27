@@ -21,7 +21,9 @@ de novo. O --config e o --config-only aceitam vários nome=valor:
     quotes=off                uma regra, pelo nome que aparece no fim de cada resultado: on ou off
     custom-rules=on           um grupo, custom-rules ou official-style-guide: on ou off
     max-problems=50           máximo de `obrigatório` e `recomendado`, juntos
-    max-questions=50          máximo de `a revisar`
+    max-questions=50          máximo de `a revisar`, fora os dos dois limites abaixo
+    max-name-questions=50     máximo de `a revisar` sobre sinal no passado, enum no singular e sigla
+    max-comment-questions=50  máximo de `a revisar` sobre comentários colados numa função ou classe
     max-in-chat=50            máximo de itens da lista final na saída; com mais, só um resumo
     base=develop              branch de comparação; sem nada depois do `=`, a padrão do remoto
 

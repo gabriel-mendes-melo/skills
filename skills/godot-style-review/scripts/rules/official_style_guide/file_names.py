@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 
 from findings import Findings, Rule
-from rules.utils.name_format import LOWER, to_snake_case
+from rules.utils.name_format import is_lower_with_underscores, split_words, to_snake_case
 from rules.utils.source_file import SourceFile
 
 SECTION = "File names"
@@ -15,8 +15,6 @@ SECTION = "File names"
 FILE_NAME = Rule("file-name", SECTION, "Use snake_case for file names.")
 # arquivo com o nome da classe
 FILE_CLASS_NAME = Rule("file-class-name", SECTION, "Use snake_case for file names.")
-
-FILE_NAME_RE = re.compile(rf"[{LOWER}0-9_]+")
 
 
 def check(file: SourceFile, findings: Findings) -> None:
@@ -36,11 +34,11 @@ def check(file: SourceFile, findings: Findings) -> None:
 def check_path(path: str, findings: Findings) -> None:
     """Confere o nome de qualquer arquivo do projeto, e não só dos .gd."""
     file = Path(path)
-    if FILE_NAME_RE.fullmatch(file.stem):
+    if is_lower_with_underscores(file.stem):
         return
     message = f"o nome do arquivo `{file.name}` não está em snake_case"
-    fixed = re.sub(r"\W+", "_", to_snake_case(file.stem)).strip("_")
-    if FILE_NAME_RE.fullmatch(fixed):
+    fixed = "_".join(split_words(to_snake_case(file.stem)))
+    if is_lower_with_underscores(fixed):
         solution = f"renomeie o arquivo para `{fixed}{file.suffix}`"
     else:
         solution = "renomeie o arquivo em snake_case"
