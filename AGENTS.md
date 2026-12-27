@@ -24,4 +24,4 @@
 Só quando o usuário pedir diretamente.
 
 1. Abrir o PR da `develop` para a `main`, só com o número da versão no título.
-2. Fazer o merge normal, sem squash, quando os testes passarem.
+2. Fazer o merge normal, sem squash.
