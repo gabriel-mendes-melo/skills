@@ -1,5 +1,13 @@
 # Fluxo de trabalho
 
-- **Mudança:** crie a branch a partir da `main` e abra o PR para a `develop`. Quando os testes passarem, faça o merge com squash.
-- **Versão:** depois do QA na `develop`, abra o PR da `develop` para a `main`. Só faça o merge, sem squash, quando o usuário mandar publicar.
-- **QA:** teste a `develop` e relate os erros, sem corrigi-los.
+## Mudança
+1. Criar a issue.
+2. Criar a branch da issue a partir da `main`.
+3. Fazer a mudança na branch.
+4. Abrir o PR para a `develop`, com o título `#id - nome da issue`.
+5. Fazer o merge com squash quando os testes passarem.
+6. Publicar só quando o usuário pedir diretamente.
+
+## Publicação
+1. Abrir o PR da `develop` para a `main`, só com o número da versão no título.
+2. Fazer o merge normal, sem squash, quando os testes passarem.
