@@ -53,6 +53,8 @@ Para só gravar, sem revisar, use `--config-only`. Sem nenhum `nome=valor`, ele 
 
 O fim do resultado diz quais regras estão desligadas.
 
+**Outros idiomas:** a skill aceita nomes em qualquer alfabeto, mas só é testada a fundo com o latino. Problemas com outros alfabetos são corrigidos quando alguém os relata numa [issue](https://github.com/gabriel-mendes-melo/skills/issues).
+
 ## Atualização
 
 No terminal:
