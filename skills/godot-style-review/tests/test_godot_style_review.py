@@ -589,6 +589,19 @@ class BranchTest(GitTestCase):
         self.configure("base=")
         self.assertIn("a.gd:3", self.run_script().stdout)
 
+    def test_says_when_there_is_no_git_repository(self):
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "project.godot").write_text("config_version=5\n", encoding="utf-8")
+            for arguments in (("--reviews",), ("--config", "base=main")):
+                with self.subTest(arguments=arguments):
+                    result = self.run_script(folder=Path(folder), arguments=arguments)
+                    self.assertEqual(2, result.returncode)
+                    self.assertEqual(
+                        "erro: esta pasta não está num repositório git; rode `git init` e faça um "
+                        "commit, ou use a skill num projeto clonado\n",
+                        result.stderr,
+                    )
+
     def test_rejects_unknown_parameters(self):
         for arguments in (("--custom-rules",), ("--config",), ("--answers", "a", "--config-only")):
             with self.subTest(arguments=arguments):

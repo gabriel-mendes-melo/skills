@@ -2,6 +2,11 @@
 
 O que muda em cada versão do plugin `gabriel-mendes-skills`. A numeração recomeçou na 0.1.0, que antes se chamava 1.7.0 e veio depois da 1.6.0. Das versões anteriores a ela, só estão aqui as mudanças das regras personalizadas. O resto está nos commits.
 
+## 0.1.2
+
+### Corrigido
+- Num projeto fora de um repositório git, a `godot-style-review` diz isso e como resolver. Antes, dizia que não encontrou a branch padrão do remoto.
+
 ## 0.1.1
 
 ### Interno

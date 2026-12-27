@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import difflib
+import os
 import re
 import subprocess
 from dataclasses import dataclass
@@ -34,9 +35,12 @@ class Repository:
     def __init__(self, root: Path):
         self.root = root
 
-    def _run(self, *arguments: str) -> subprocess.CompletedProcess:
+    def _run(
+        self, *arguments: str, env: dict[str, str] | None = None
+    ) -> subprocess.CompletedProcess:
+        command = ["git", "-C", str(self.root), *arguments]
         try:
-            return subprocess.run(["git", "-C", str(self.root), *arguments], capture_output=True)
+            return subprocess.run(command, capture_output=True, env=env)
         except FileNotFoundError:
             raise CheckError("não encontrei o git", "instale-o e abra o terminal de novo") from None
 
@@ -53,6 +57,16 @@ class Repository:
     def _paths(self, *arguments: str) -> list[str]:
         output = self._output(*arguments).decode("utf-8", "surrogateescape")
         return [path for path in output.split("\0") if path]
+
+    def check_exists(self) -> None:
+        """Para com um erro se a pasta não estiver num repositório git."""
+        # Em inglês, para reconhecer a mensagem do git em qualquer computador.
+        result = self._run("rev-parse", "--git-dir", env={**os.environ, "LC_ALL": "C"})
+        if result.returncode and b"not a git repository" in result.stderr:
+            raise CheckError(
+                "esta pasta não está num repositório git",
+                "rode `git init` e faça um commit, ou use a skill num projeto clonado",
+            )
 
     def default_base(self) -> str:
         result = self._run("symbolic-ref", "--short", "refs/remotes/origin/HEAD")

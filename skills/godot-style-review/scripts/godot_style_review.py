@@ -241,6 +241,7 @@ def check_branch(repository: Repository, config: Config) -> tuple[list[Result], 
 
 
 def find_starting_point(repository: Repository, config: Config) -> str:
+    repository.check_exists()
     return repository.starting_point(config.base() or repository.default_base())
 
 
