@@ -28,6 +28,9 @@ O que muda em cada versão do plugin `gabriel-mendes-skills`. A numeração reco
 - `variable-name`: `var Weapon` nas formas de carregar um script citadas acima.
 - As regras de nomes e a `file-name` aceitam qualquer alfabeto, como em `_скорость`. O que é maiúscula ou minúscula vem da tabela do Unicode.
 
+### Interno
+- O README diz quando usar a `godot-style-review`: no code review, com o código pronto.
+
 ## 0.1.2
 
 ### Corrigido

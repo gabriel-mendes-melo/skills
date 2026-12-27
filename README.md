@@ -6,7 +6,7 @@ Skills do Claude Code empacotadas como o plugin `gabriel-mendes-skills`.
 
 | Skill | O que faz |
 | --- | --- |
-| `godot-style-review` | Confere se as mudanças da branch atual seguem o style guide oficial do Godot. Pode conferir também regras que não estão nele, como não deixar código morto. |
+| `godot-style-review` | Faz o code review da branch atual: confere se as mudanças seguem o style guide oficial do Godot. Use quando o código estiver pronto e abrindo no Godot sem erros, antes de juntar a branch. Ela não procura erros no código. Pode conferir também regras que não estão no guia, como não deixar código morto. |
 
 ## Instalação
 
