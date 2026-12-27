@@ -10,6 +10,7 @@ O que muda em cada versão do plugin `gabriel-mendes-skills`. A numeração reco
 
 ### Interno
 - Saíram três repetições da `godot-style-review`: a versão do Python nas instruções, o comando que define a branch padrão e a mensagem sobre a pasta temporária.
+- Os testes não rodam mais duas vezes a cada push num PR.
 
 ## 0.1.1
 
