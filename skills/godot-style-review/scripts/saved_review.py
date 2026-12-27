@@ -9,12 +9,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from config import TEMP_SOLUTION
 from findings import CheckError, Finding, Result
 from rule_index import ENTRIES
 
 # Cada revisão, `.json`, e cada lista final, `.md`, tem um id no nome.
 PREFIX = "godot-style-review-"
-TEMP_SOLUTION = "confira o espaço e a permissão da pasta temporária do sistema"
 MAX_AGE_SECONDS = 24 * 60 * 60
 
 
@@ -98,9 +98,9 @@ def load_review(path: str) -> SavedReview:
             for file, finding in data["results"]
         ]
         return SavedReview(**data)
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError) as error:
         raise CheckError(
-            f"não consegui ler a revisão em `{path}`",
+            f"não consegui ler a revisão em `{path}`: {error!r}",
             "use o arquivo da linha `revisão:`, que só vale para um --answers, ou rode o "
             "--reviews de novo",
         ) from None

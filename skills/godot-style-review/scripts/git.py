@@ -35,27 +35,34 @@ class Repository:
         self.root = root
 
     def _run(self, *arguments: str) -> subprocess.CompletedProcess:
+        """Roda o git e para com o erro que ele mostrar. Quem chama só trata a falha sem texto."""
         try:
-            return subprocess.run(["git", "-C", str(self.root), *arguments], capture_output=True)
+            result = subprocess.run(["git", "-C", str(self.root), *arguments], capture_output=True)
         except FileNotFoundError:
             raise CheckError("não encontrei o git", "instale-o e abra o terminal de novo") from None
+        detail = result.stderr.decode("utf-8", "replace").strip()
+        if result.returncode and detail:
+            raise self._error(arguments, detail)
+        return result
 
     def _output(self, *arguments: str) -> bytes:
         result = self._run(*arguments)
         if result.returncode:
-            detail = result.stderr.decode("utf-8", "replace").strip()
-            raise CheckError(
-                f"o comando `git {' '.join(arguments)}` falhou: {detail}",
-                "resolva esse erro do git",
-            )
+            raise self._error(arguments, f"código de saída {result.returncode}")
         return result.stdout
+
+    @staticmethod
+    def _error(arguments: tuple[str, ...], detail: str) -> CheckError:
+        return CheckError(
+            f"o comando `git {' '.join(arguments)}` falhou: {detail}", "resolva esse erro do git"
+        )
 
     def _paths(self, *arguments: str) -> list[str]:
         output = self._output(*arguments).decode("utf-8", "surrogateescape")
         return [path for path in output.split("\0") if path]
 
     def default_base(self) -> str:
-        result = self._run("symbolic-ref", "--short", "refs/remotes/origin/HEAD")
+        result = self._run("symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
         if result.returncode:
             raise CheckError(
                 "não encontrei a branch padrão do remoto (origin/HEAD)",
@@ -69,7 +76,10 @@ class Repository:
             raise CheckError(f"não encontrei a branch de comparação `{base}`", BASE_SOLUTION)
         result = self._run("merge-base", base, "HEAD")
         if result.returncode:
-            raise CheckError(f"a branch atual não tem commits em comum com `{base}`", BASE_SOLUTION)
+            raise CheckError(
+                f"a branch atual não tem commits em comum com `{base}`",
+                f"se o clone for raso, rode `git fetch --unshallow`; senão, {BASE_SOLUTION}",
+            )
         return result.stdout.decode("ascii").strip()
 
     def files(self) -> list[str]:
@@ -106,8 +116,9 @@ class Repository:
             return False
         if "text" in attributes:
             return True
-        config = self._run("config", "core.autocrlf").stdout.decode("utf-8", "replace")
-        is_automatic = "text=auto" in attributes or config.strip().lower() in AUTOCRLF_ON
+        config = self._output("config", "--default", "false", "core.autocrlf")
+        autocrlf = config.decode("utf-8", "replace").strip().lower()
+        is_automatic = "text=auto" in attributes or autocrlf in AUTOCRLF_ON
         # Na conversão automática, o git não mexe num arquivo que já está no repositório com CRLF.
         return is_automatic and in_index not in ("crlf", "mixed")
 

@@ -37,6 +37,9 @@ LIMITS = (MAX_PROBLEMS, MAX_QUESTIONS, MAX_IN_CHAT)
 FILE_SOLUTION = "corrija-o ou apague-o para voltar ao padrão"
 FILE_VALUES = "No arquivo, on é true e off é false"
 
+# O que fazer quando a pasta temporária dá erro.
+TEMP_SOLUTION = "confira o espaço e a permissão da pasta temporária do sistema"
+
 SWITCH = {"on": True, "off": False}
 
 Value = bool | int | str
@@ -184,7 +187,7 @@ def config_lock(root: Path) -> Iterator[None]:
     except OSError as error:
         raise CheckError(
             f"não consegui abrir {path}: {error.strerror}",
-            "confira o espaço e a permissão da pasta temporária do sistema",
+            TEMP_SOLUTION,
         ) from None
     with file:
         _lock(file.fileno())
@@ -199,9 +202,10 @@ def _lock(descriptor: int) -> None:
         try:
             os.lseek(descriptor, 0, os.SEEK_SET)
             msvcrt.locking(descriptor, msvcrt.LK_LOCK, 1)  # espera até 10 segundos
-        except OSError:
+        except OSError as error:
             raise CheckError(
-                "outra execução está mudando a configuração do projeto", "rode de novo"
+                f"não consegui travar a configuração do projeto: {error.strerror}",
+                "se outra execução estiver mudando a configuração, espere e rode de novo",
             ) from None
     else:
         fcntl.flock(descriptor, fcntl.LOCK_EX)
