@@ -131,6 +131,24 @@ class FormattingTest(RuleTestCase):
         self.assert_found(rule, in_function("if a:", "\tfoo()", "else:", "\tfoo()"))
         self.assert_found("backslash", "var a = 1 \\\n\t\t+ 2\n", (1, RECOMMENDED))
 
+    def test_backslash_in_match(self):
+        """A lista de valores não pode ir entre parênteses. Uma expressão pode."""
+        for pattern in ("1, \\\n\t\t\t2", "1, \\\n\t\t\t2, \\\n\t\t\t3"):
+            code = f"func f():\n\tmatch a:\n\t\t{pattern}:\n\t\t\tfoo()\n"
+            self.assert_found("backslash", code)
+        for pattern in ("1 \\\n\t\t\t\t+ 2", "[1, \\\n\t\t\t2]"):
+            code = f"func f():\n\tmatch a:\n\t\t{pattern}:\n\t\t\tfoo()\n"
+            self.assert_found("backslash", code, (3, RECOMMENDED))
+
+    def test_backslash_solution(self):
+        solution = (
+            "tire o `\\` e, se a expressão ainda não estiver entre parênteses ou colchetes, "
+            "ponha-a entre parênteses"
+        )
+        for code in ("var a = 1 \\\n\t\t+ 2\n", "var a = [1, \\\n\t2]\n"):
+            found = [f.solution for f in check(code) if f.rule.id == "backslash"]
+            self.assertEqual([solution], found)
+
     def test_parentheses(self):
         rule = "parentheses"
         # Sem os parênteses, o resultado mudaria. O Godot lê `-3` como um número só.

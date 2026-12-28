@@ -9,6 +9,7 @@ O que muda em cada versão do plugin `gabriel-mendes-skills`. A numeração reco
 - `end-of-file`: se o arquivo já terminava com quebras de linha demais e a branch apagava algumas, o fim ainda errado podia ficar sem resultado. Agora ela acusa.
 - `continuation-indentation`: numa linha que começa com vírgula depois de uma lambda, seguir a solução podia dar um código que o Godot não abre. Agora ela manda passar a vírgula para o fim da linha de cima.
 - `one-statement`: um `if`, `for` ou `while` na mesma linha do `:` de uma lambda ficava sem resultado, e agora é acusado. Um `;` sobrando no fim da linha era acusado sem separar nada, e não é mais.
+- `backslash`: a lista de valores de um `match`, que o Godot não aceita entre parênteses, não é mais acusada. A solução agora diz que uma expressão que já está entre parênteses ou colchetes não precisa de outros.
 
 ## 0.2.1
 

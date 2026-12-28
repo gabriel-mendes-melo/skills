@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from findings import Findings, Rule
-from parser import OPENERS, VALUE_ENDINGS, Statement, operator_at
+from parser import OPENERS, VALUE_ENDINGS, Statement, depth_zero_indexes, operator_at
 from rules.utils.source_file import SourceFile
 
 SECTION = "Format multiline statements for readability"
@@ -25,9 +25,15 @@ NESTED_TERNARY = Rule("nested-ternary", SECTION, "or nested ternary expressions,
 
 
 def check(file: SourceFile, findings: Findings) -> None:
+    list_lines = _pattern_list_lines(file)
     for token in file.script.continuations:
+        if token.line in list_lines:
+            continue
         message = "a linha é quebrada com `\\`"
-        solution = "tire o `\\` e ponha a expressão entre parênteses"
+        solution = (
+            "tire o `\\` e, se a expressão ainda não estiver entre parênteses ou colchetes, "
+            "ponha-a entre parênteses"
+        )
         findings.recommended(BACKSLASH, token.line, message, solution)
     for statement in file.statements:
         _check_line_ends(statement, findings)
@@ -35,6 +41,20 @@ def check(file: SourceFile, findings: Findings) -> None:
             message = "há um ternário dentro de outro na mesma linha"
             solution = "quebre a expressão em várias linhas, com um ternário por linha"
             findings.recommended(NESTED_TERNARY, line, message, solution)
+
+
+def _pattern_list_lines(file: SourceFile) -> set[int]:
+    """As linhas que terminam numa vírgula fora de `()`, `[]` e `{}`, como em `1, 2:` no `match`.
+
+    Essa lista não é uma expressão, e o Godot não a aceita entre parênteses.
+    """
+    lines = set()
+    for statement in file.statements:
+        tokens = statement.tokens
+        for i in depth_zero_indexes(tokens, 0, len(tokens) - 1):
+            if tokens[i].text == "," and tokens[i + 1].line > tokens[i].line:
+                lines.add(tokens[i].line)
+    return lines
 
 
 def _check_line_ends(statement: Statement, findings: Findings) -> None:
